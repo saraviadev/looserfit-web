@@ -60,8 +60,8 @@ function verifyMercadoPagoWebhookSignature(req, webhookSecret, options = {}) {
     return { valid: false, reason: 'Timestamp de firma expirado o fuera de rango permitido' };
   }
 
-  // Extraer data.id
-  const dataId = req.query['data.id'] || req.query.id || (req.body && (req.body.id || req.body['data.id'] || req.body.data?.id));
+  // Extraer data.id (priorizar data.id del query o body.data.id sobre body.id de evento)
+  const dataId = req.query['data.id'] || req.query.id || (req.body && (req.body.data?.id || req.body['data.id'] || req.body.id));
   if (!dataId) {
     return { valid: false, reason: 'Identificador data.id ausente' };
   }

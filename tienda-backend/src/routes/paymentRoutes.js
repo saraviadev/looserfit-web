@@ -31,6 +31,257 @@ function isReplicaSetDeployment() {
 }
 
 /**
+ * Procesa los datos de un pago obtenidos desde la API oficial de Mercado Pago,
+ * aplicando validaciones de moneda, monto, idempotencia, descuento atómico de stock
+ * y actualización de estado de la orden.
+ */
+async function processMercadoPagoPaymentData(paymentId, paymentData, fallbackOrderId = null) {
+    const orderId = paymentData.external_reference || fallbackOrderId;
+
+    if (!orderId) {
+        console.warn('[MP Payment] ⚠️ Pago recibido sin external_reference válido:', paymentId);
+        return { processed: false, reason: 'missing_external_reference' };
+    }
+
+    const order = await Order.findById(orderId);
+    if (!order) {
+        console.warn(`[MP Payment] ⚠️ Orden ${orderId} no encontrada para paymentId ${paymentId}`);
+        return { processed: false, reason: 'order_not_found' };
+    }
+
+    console.log(`[MP Payment] Pago ${paymentId} - Estado: ${paymentData.status} - Detalle: ${paymentData.status_detail} - Orden: ${orderId}`);
+
+    // 1. Validación de Moneda y Monto
+    if (paymentData.currency_id !== 'ARS') {
+        console.error(`[MP Payment] ❌ Moneda inválida: ${paymentData.currency_id}. Se esperaba ARS.`);
+        await Order.findByIdAndUpdate(orderId, {
+            paymentStatus: 'currency_mismatch',
+            stockAlert: `Moneda de pago inválida (${paymentData.currency_id}). Se esperaba ARS.`
+        });
+        return { processed: false, reason: 'currency_mismatch', order };
+    }
+
+    const paymentCents = Math.round(Number(paymentData.transaction_amount) * 100);
+    const orderCents = Math.round(Number(order.total) * 100);
+    if (paymentCents !== orderCents) {
+        console.error(`[MP Payment] ❌ Monto inválido. Pagado: ${paymentData.transaction_amount} vs Orden: ${order.total}`);
+        await Order.findByIdAndUpdate(orderId, {
+            paymentStatus: 'amount_mismatch',
+            stockAlert: `Discrepancia en importe abonado: pagado ${paymentData.transaction_amount} vs total orden ${order.total}`
+        });
+        return { processed: false, reason: 'amount_mismatch', order };
+    }
+
+    // 2. Idempotencia y Protección ante Múltiples Pagos
+    // Caso A: El mismo pago ya fue procesado y la orden ya está en estado Pagado
+    if (order.mpPaymentId === String(paymentId) && ['Pagado', 'Empaquetado', 'Enviado', 'Entregado'].includes(order.estado)) {
+        console.log(`[MP Payment] Pago ${paymentId} ya procesado para la orden ${orderId}. Entrega duplicada ignorada.`);
+        return { processed: true, alreadyProcessed: true, order };
+    }
+
+    // Caso B: Un pago DIFERENTE intenta acreditarse sobre una orden que ya tiene un pago aprobado
+    if (order.mpPaymentId && order.mpPaymentId !== String(paymentId) && ['Pagado', 'Empaquetado', 'Enviado', 'Entregado'].includes(order.estado)) {
+        console.warn(`[MP Payment] ⚠️ ANOMALÍA: Se recibió pago adicional (${paymentId}) para orden ${orderId} que ya tenía el pago ${order.mpPaymentId}`);
+        await Order.findByIdAndUpdate(orderId, {
+            stockAlert: `Anomalía de cobro: se recibió un segundo pago (${paymentId}) para este pedido que ya estaba abonado. No se descontó stock adicional. Requiere verificación de reintegro en Mercado Pago.`
+        });
+        const { enviarEmailNotificacionAdmin, enviarConReintentos } = require('../config/email');
+        if (enviarEmailNotificacionAdmin && enviarConReintentos) {
+            const alertOrder = await Order.findById(orderId);
+            enviarConReintentos(() => enviarEmailNotificacionAdmin(alertOrder), 3, 'Alerta pago duplicado').catch(console.error);
+        }
+        return { processed: false, reason: 'duplicate_different_payment', order };
+    }
+
+    // 3. Manejo según el Estado del Pago
+    if (paymentData.status === 'approved') {
+        let transactionSuccess = false;
+        let stockFailure = false;
+
+        const canUseTransactions = isReplicaSetDeployment();
+
+        if (canUseTransactions) {
+            const session = await mongoose.startSession();
+            session.startTransaction();
+
+            try {
+                const lockedOrder = await Order.findOne({
+                    _id: orderId,
+                    estado: { $nin: ['Pagado', 'Empaquetado', 'Enviado', 'Entregado'] }
+                }).session(session);
+
+                if (!lockedOrder) {
+                    await session.abortTransaction();
+                    session.endSession();
+                    const currentOrder = await Order.findById(orderId);
+                    return { processed: true, alreadyProcessed: true, order: currentOrder };
+                }
+
+                // Decremento atómico condicionado de stock para cada producto (solo si aún no fue descontado)
+                if (!lockedOrder.stockDeducted) {
+                    for (const item of lockedOrder.productos) {
+                        const updatedProduct = await Product.findOneAndUpdate(
+                            { _id: item.productoId, stock: { $gte: item.cantidad } },
+                            { $inc: { stock: -item.cantidad } },
+                            { session, returnDocument: 'after' }
+                        );
+
+                        if (!updatedProduct) {
+                            stockFailure = true;
+                            throw new Error(`Stock insuficiente para ${item.nombre}`);
+                        }
+                    }
+                }
+
+                lockedOrder.estado = 'Pagado';
+                lockedOrder.stockDeducted = true;
+                lockedOrder.metodoPago = 'mercadopago';
+                lockedOrder.paymentProvider = 'mercadopago';
+                lockedOrder.paymentStatus = 'approved';
+                lockedOrder.mpPaymentId = String(paymentId);
+                lockedOrder.mpStatus = paymentData.status;
+                lockedOrder.mpStatusDetail = paymentData.status_detail || null;
+                lockedOrder.mpExternalReference = String(orderId);
+                lockedOrder.paymentAmount = paymentData.transaction_amount;
+                lockedOrder.paymentCurrency = paymentData.currency_id;
+                lockedOrder.paymentProcessedAt = new Date();
+
+                await lockedOrder.save({ session });
+
+                await session.commitTransaction();
+                session.endSession();
+                transactionSuccess = true;
+            } catch (txErr) {
+                await session.abortTransaction();
+                session.endSession();
+
+                if (stockFailure) {
+                    console.error(`❌ [MP Payment] AbortTransaction por stock insuficiente en orden ${orderId}`);
+                    const conflictOrder = await Order.findByIdAndUpdate(orderId, {
+                        estado: 'ConflictoStock',
+                        stockAlert: 'CRÍTICO: Stock insuficiente al momento de acreditar el pago (Mercado Pago ID: ' + paymentId + '). Requiere reposición de inventario o reembolso manual vía panel de Mercado Pago.',
+                        paymentProvider: 'mercadopago',
+                        paymentStatus: 'approved_stock_conflict',
+                        mpPaymentId: String(paymentId),
+                        mpStatus: paymentData.status,
+                        mpStatusDetail: paymentData.status_detail || null,
+                        paymentAmount: paymentData.transaction_amount,
+                        paymentCurrency: paymentData.currency_id
+                    }, { returnDocument: 'after' });
+                    const { enviarEmailNotificacionAdmin, enviarConReintentos } = require('../config/email');
+                    if (enviarEmailNotificacionAdmin && enviarConReintentos && conflictOrder) {
+                        enviarConReintentos(() => enviarEmailNotificacionAdmin(conflictOrder), 3, 'Alerta conflicto stock').catch(console.error);
+                    }
+                    return { processed: false, reason: 'stock_conflict', order: conflictOrder };
+                } else {
+                    throw txErr;
+                }
+            }
+        } else {
+            // Entorno standalone / test en memoria:
+            if (!order.stockDeducted) {
+                for (const item of order.productos) {
+                    const currentProd = await Product.findById(item.productoId);
+                    if (!currentProd || (currentProd.stock || 0) < item.cantidad) {
+                        stockFailure = true;
+                        break;
+                    }
+                }
+            }
+
+            if (stockFailure) {
+                console.error(`❌ [MP Payment] Stock insuficiente para pedido ${orderId}`);
+                const conflictOrder = await Order.findByIdAndUpdate(orderId, {
+                    estado: 'ConflictoStock',
+                    stockAlert: 'CRÍTICO: Stock insuficiente al momento de acreditar el pago (Mercado Pago ID: ' + paymentId + '). Requiere reposición de inventario o reembolso manual vía panel de Mercado Pago.',
+                    paymentProvider: 'mercadopago',
+                    paymentStatus: 'approved_stock_conflict',
+                    mpPaymentId: String(paymentId),
+                    mpStatus: paymentData.status,
+                    mpStatusDetail: paymentData.status_detail || null,
+                    paymentAmount: paymentData.transaction_amount,
+                    paymentCurrency: paymentData.currency_id
+                }, { returnDocument: 'after' });
+                const { enviarEmailNotificacionAdmin, enviarConReintentos } = require('../config/email');
+                if (enviarEmailNotificacionAdmin && enviarConReintentos && conflictOrder) {
+                    enviarConReintentos(() => enviarEmailNotificacionAdmin(conflictOrder), 3, 'Alerta conflicto stock').catch(console.error);
+                }
+                return { processed: false, reason: 'stock_conflict', order: conflictOrder };
+            }
+
+            // Reclamo atómico de la orden
+            const previousOrder = await Order.findOneAndUpdate(
+                {
+                    _id: orderId,
+                    estado: { $nin: ['Pagado', 'Empaquetado', 'Enviado', 'Entregado'] }
+                },
+                {
+                    $set: {
+                        estado: 'Pagado',
+                        stockDeducted: true,
+                        metodoPago: 'mercadopago',
+                        paymentProvider: 'mercadopago',
+                        paymentStatus: 'approved',
+                        mpPaymentId: String(paymentId),
+                        mpStatus: paymentData.status,
+                        mpStatusDetail: paymentData.status_detail || null,
+                        mpExternalReference: String(orderId),
+                        paymentAmount: paymentData.transaction_amount,
+                        paymentCurrency: paymentData.currency_id,
+                        paymentProcessedAt: new Date()
+                    }
+                },
+                { returnDocument: 'before' }
+            );
+
+            if (previousOrder) {
+                if (!previousOrder.stockDeducted) {
+                    for (const item of previousOrder.productos) {
+                        await Product.findOneAndUpdate(
+                            { _id: item.productoId, stock: { $gte: item.cantidad } },
+                            { $inc: { stock: -item.cantidad } }
+                        );
+                    }
+                }
+                transactionSuccess = true;
+            }
+        }
+
+        // Notificaciones por Email POST-COMMIT
+        const finalOrder = await Order.findById(orderId);
+        if (transactionSuccess && finalOrder) {
+            const { enviarEmailPagoAprobado, enviarEmailNotificacionAdmin, enviarConReintentos } = require('../config/email');
+            if (enviarEmailPagoAprobado) {
+                enviarEmailPagoAprobado(finalOrder.datosEnvio, finalOrder).catch(console.error);
+            }
+            if (enviarEmailNotificacionAdmin && enviarConReintentos) {
+                enviarConReintentos(() => enviarEmailNotificacionAdmin(finalOrder), 3, 'Notificación admin').catch(console.error);
+            }
+            console.log(`✅ [MP Payment] Orden ${orderId} transicionada a Pagado exitosamente y stock decrementado.`);
+        }
+        return { processed: true, order: finalOrder };
+    } else if (['pending', 'in_process'].includes(paymentData.status)) {
+        const updatedOrder = await Order.findByIdAndUpdate(orderId, {
+            mpPaymentId: String(paymentId),
+            mpStatus: paymentData.status,
+            mpStatusDetail: paymentData.status_detail || null,
+            paymentStatus: 'pending'
+        }, { returnDocument: 'after' });
+        console.log(`⏳ [MP Payment] Pedido ${orderId} pendiente de acreditación (${paymentData.status_detail})`);
+        return { processed: true, order: updatedOrder };
+    } else {
+        const updatedOrder = await Order.findByIdAndUpdate(orderId, {
+            mpPaymentId: String(paymentId),
+            mpStatus: paymentData.status,
+            mpStatusDetail: paymentData.status_detail || null,
+            paymentStatus: paymentData.status
+        }, { returnDocument: 'after' });
+        console.log(`❌ [MP Payment] Pedido ${orderId} falló o fue rechazado: ${paymentData.status}`);
+        return { processed: true, order: updatedOrder };
+    }
+}
+
+/**
  * POST /api/payments/create-preference
  * Genera la preferencia de pago de Mercado Pago protegiendo:
  * 1. Ownership: usuario registrado vía JWT o invitado vía X-Guest-Token
@@ -97,7 +348,7 @@ router.post('/create-preference', async (req, res) => {
             if (!productoDB) {
                 return res.status(400).json({ mensaje: `Producto no encontrado en inventario: ${p.nombre}` });
             }
-            if (productoDB.stock < p.cantidad) {
+            if (!pedido.stockDeducted && productoDB.stock < p.cantidad) {
                 return res.status(400).json({ 
                     mensaje: `Lo sentimos, ya no queda stock suficiente de "${p.nombre}". Stock disponible: ${productoDB.stock}` 
                 });
@@ -140,12 +391,13 @@ router.post('/create-preference', async (req, res) => {
 
         const preference = new Preference(client);
         const frontendUrl = process.env.FRONTEND_URL || 'https://www.looserfit.com';
+        const returnParams = `?orderId=${orderId}${pedido.trackingToken ? `&token=${pedido.trackingToken}` : ''}`;
         const body = {
             items,
             back_urls: {
-                success: `${frontendUrl}/pedido-exito`,
+                success: `${frontendUrl}/pedido-exito${returnParams}`,
                 failure: `${frontendUrl}/carrito`,
-                pending: `${frontendUrl}/pedido-exito`
+                pending: `${frontendUrl}/pedido-exito${returnParams}`
             },
             auto_return: 'all',
             external_reference: String(orderId),
@@ -187,6 +439,58 @@ router.post('/create-preference', async (req, res) => {
 });
 
 /**
+ * POST /api/payments/confirm-payment
+ * Verifica directamente contra la API de Mercado Pago el pago informado al regresar
+ * a /pedido-exito (fallback activo si el webhook demora o no llega), garantizando
+ * que la orden pase a Pagado y el stock se descuente de forma idempotente.
+ */
+router.post('/confirm-payment', async (req, res) => {
+    try {
+        const rawPaymentId = req.body.paymentId || req.body.collectionId || req.query.payment_id || req.query.collection_id;
+        const orderId = req.body.orderId || req.body.externalReference || req.query.external_reference;
+
+        if (!rawPaymentId) {
+            return res.status(400).json({ mensaje: 'Se requiere paymentId' });
+        }
+
+        const cleanPaymentId = String(rawPaymentId).replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!cleanPaymentId) {
+            return res.status(400).json({ mensaje: 'paymentId inválido' });
+        }
+
+        const mpResponse = await fetch(`https://api.mercadopago.com/v1/payments/${cleanPaymentId}`, {
+            headers: {
+                'Authorization': `Bearer ${process.env.MP_ACCESS_TOKEN}`
+            }
+        });
+
+        if (!mpResponse.ok) {
+            const errText = await mpResponse.text();
+            console.error(`[Confirm MP] Error consultando API de MP (${mpResponse.status}): ${errText}`);
+            return res.status(502).json({ mensaje: 'No se pudo verificar el pago con Mercado Pago' });
+        }
+
+        const paymentData = await mpResponse.json();
+
+        // Si se envió orderId explícito y el pago tiene external_reference, deben coincidir
+        if (orderId && paymentData.external_reference && String(paymentData.external_reference) !== String(orderId)) {
+            return res.status(400).json({ mensaje: 'El pago no corresponde a la orden indicada' });
+        }
+
+        const result = await processMercadoPagoPaymentData(cleanPaymentId, paymentData, orderId);
+        return res.status(200).json({
+            processed: result.processed,
+            reason: result.reason || null,
+            estado: result.order?.estado || null,
+            stockDeducted: Boolean(result.order?.stockDeducted)
+        });
+    } catch (error) {
+        console.error('[Confirm MP] ❌ Error confirmando pago:', error.message);
+        return res.status(500).json({ mensaje: 'Error al confirmar el pago', error: error.message });
+    }
+});
+
+/**
  * POST /api/payments/webhook
  * Receptor de notificaciones de Mercado Pago:
  * 1. Verificación criptográfica obligatoria de firma (HMAC-SHA256, timingSafeEqual, anti-replay ts)
@@ -207,8 +511,9 @@ router.post('/webhook', async (req, res) => {
         }
     }
 
-    const topic = req.query.topic || req.query.type || req.body.type || req.body.topic;
-    const paymentId = req.query.id || req.query['data.id'] || req.body.id || req.body['data.id'] || req.body.data?.id;
+    const topic = req.query.topic || req.query.type || req.body?.type || req.body?.topic;
+    // Priorizar data.id (query o body.data.id) sobre body.id (que en Webhook v1 es el ID de evento, no el paymentId)
+    const paymentId = req.query['data.id'] || req.query.id || req.body?.data?.id || req.body?.['data.id'] || req.body?.id;
 
     console.log(`[Webhook MP] ${new Date().toISOString()} - Recibido: topic=${topic}, id=${paymentId}`);
 
@@ -233,243 +538,9 @@ router.post('/webhook', async (req, res) => {
         }
 
         const paymentData = await mpResponse.json();
-        const orderId = paymentData.external_reference || req.body.data?.object?.external_reference || req.body.external_reference;
+        const fallbackOrderId = req.body?.data?.object?.external_reference || req.body?.external_reference;
 
-        if (!orderId) {
-            console.warn('[Webhook MP] ⚠️ Webhook recibido sin external_reference válido:', paymentId);
-            return res.sendStatus(200);
-        }
-
-        const order = await Order.findById(orderId);
-        if (!order) {
-            console.warn(`[Webhook MP] ⚠️ Orden ${orderId} no encontrada para paymentId ${paymentId}`);
-            return res.sendStatus(200);
-        }
-
-        console.log(`[Webhook MP] Pago ${paymentId} - Estado: ${paymentData.status} - Detalle: ${paymentData.status_detail} - Orden: ${orderId}`);
-
-        // 3. Validación de Moneda y Monto
-        if (paymentData.currency_id !== 'ARS') {
-            console.error(`[Webhook MP] ❌ Moneda inválida: ${paymentData.currency_id}. Se esperaba ARS.`);
-            await Order.findByIdAndUpdate(orderId, {
-                paymentStatus: 'currency_mismatch',
-                stockAlert: `Moneda de pago inválida (${paymentData.currency_id}). Se esperaba ARS.`
-            });
-            return res.sendStatus(200);
-        }
-
-        const paymentCents = Math.round(Number(paymentData.transaction_amount) * 100);
-        const orderCents = Math.round(Number(order.total) * 100);
-        if (paymentCents !== orderCents) {
-            console.error(`[Webhook MP] ❌ Monto inválido. Pagado: ${paymentData.transaction_amount} vs Orden: ${order.total}`);
-            await Order.findByIdAndUpdate(orderId, {
-                paymentStatus: 'amount_mismatch',
-                stockAlert: `Discrepancia en importe abonado: pagado ${paymentData.transaction_amount} vs total orden ${order.total}`
-            });
-            return res.sendStatus(200);
-        }
-
-        // 4. Idempotencia y Protección ante Múltiples Pagos
-        // Caso A: El mismo pago ya fue procesado y la orden ya está en estado Pagado
-        if (order.mpPaymentId === String(paymentId) && ['Pagado', 'Empaquetado', 'Enviado', 'Entregado'].includes(order.estado)) {
-            console.log(`[Webhook MP] Pago ${paymentId} ya procesado para la orden ${orderId}. Entrega duplicada ignorada.`);
-            return res.sendStatus(200);
-        }
-
-        // Caso B: Un pago DIFERENTE intenta acreditarse sobre una orden que ya tiene un pago aprobado
-        if (order.mpPaymentId && order.mpPaymentId !== String(paymentId) && ['Pagado', 'Empaquetado', 'Enviado', 'Entregado'].includes(order.estado)) {
-            console.warn(`[Webhook MP] ⚠️ ANOMALÍA: Se recibió pago adicional (${paymentId}) para orden ${orderId} que ya tenía el pago ${order.mpPaymentId}`);
-            await Order.findByIdAndUpdate(orderId, {
-                stockAlert: `Anomalía de cobro: se recibió un segundo pago (${paymentId}) para este pedido que ya estaba abonado. No se descontó stock adicional. Requiere verificación de reintegro en Mercado Pago.`
-            });
-            const { enviarEmailNotificacionAdmin, enviarConReintentos } = require('../config/email');
-            if (enviarEmailNotificacionAdmin && enviarConReintentos) {
-                const alertOrder = await Order.findById(orderId);
-                enviarConReintentos(() => enviarEmailNotificacionAdmin(alertOrder), 3, 'Alerta pago duplicado').catch(console.error);
-            }
-            return res.sendStatus(200);
-        }
-
-        // 5. Manejo según el Estado del Pago
-        if (paymentData.status === 'approved') {
-            let transactionSuccess = false;
-            let stockFailure = false;
-
-            // Verificamos si la base de datos es un ReplicaSet para ejecutar la transacción nativa de MongoDB
-            const canUseTransactions = isReplicaSetDeployment();
-
-            if (canUseTransactions) {
-                const session = await mongoose.startSession();
-                session.startTransaction();
-
-                try {
-                    // Re-verificar con la sesión activa que la orden aún esté pendiente
-                    const lockedOrder = await Order.findOne({
-                        _id: orderId,
-                        estado: { $nin: ['Pagado', 'Empaquetado', 'Enviado', 'Entregado'] }
-                    }).session(session);
-
-                    if (!lockedOrder) {
-                        await session.abortTransaction();
-                        session.endSession();
-                        return res.sendStatus(200);
-                    }
-
-                    // Decremento atómico condicionado de stock para cada producto
-                    for (const item of lockedOrder.productos) {
-                        const updatedProduct = await Product.findOneAndUpdate(
-                            { _id: item.productoId, stock: { $gte: item.cantidad } },
-                            { $inc: { stock: -item.cantidad } },
-                            { session, returnDocument: 'after' }
-                        );
-
-                        if (!updatedProduct) {
-                            stockFailure = true;
-                            throw new Error(`Stock insuficiente para ${item.nombre}`);
-                        }
-                    }
-
-                    // Actualizar el estado de la orden dentro de la transacción
-                    lockedOrder.estado = 'Pagado';
-                    lockedOrder.metodoPago = 'mercadopago';
-                    lockedOrder.paymentProvider = 'mercadopago';
-                    lockedOrder.paymentStatus = 'approved';
-                    lockedOrder.mpPaymentId = String(paymentId);
-                    lockedOrder.mpStatus = paymentData.status;
-                    lockedOrder.mpStatusDetail = paymentData.status_detail || null;
-                    lockedOrder.mpExternalReference = String(orderId);
-                    lockedOrder.paymentAmount = paymentData.transaction_amount;
-                    lockedOrder.paymentCurrency = paymentData.currency_id;
-                    lockedOrder.paymentProcessedAt = new Date();
-
-                    await lockedOrder.save({ session });
-
-                    await session.commitTransaction();
-                    session.endSession();
-                    transactionSuccess = true;
-                } catch (txErr) {
-                    await session.abortTransaction();
-                    session.endSession();
-
-                    if (stockFailure) {
-                        console.error(`❌ [Webhook MP] AbortTransaction por stock insuficiente en orden ${orderId}`);
-                        await Order.findByIdAndUpdate(orderId, {
-                            estado: 'ConflictoStock',
-                            stockAlert: 'CRÍTICO: Stock insuficiente al momento de acreditar el pago (Mercado Pago ID: ' + paymentId + '). Requiere reposición de inventario o reembolso manual vía panel de Mercado Pago.',
-                            paymentProvider: 'mercadopago',
-                            paymentStatus: 'approved_stock_conflict',
-                            mpPaymentId: String(paymentId),
-                            mpStatus: paymentData.status,
-                            mpStatusDetail: paymentData.status_detail || null,
-                            paymentAmount: paymentData.transaction_amount,
-                            paymentCurrency: paymentData.currency_id
-                        });
-                        const { enviarEmailNotificacionAdmin, enviarConReintentos } = require('../config/email');
-                        if (enviarEmailNotificacionAdmin && enviarConReintentos) {
-                            const conflictOrder = await Order.findById(orderId);
-                            enviarConReintentos(() => enviarEmailNotificacionAdmin(conflictOrder), 3, 'Alerta conflicto stock').catch(console.error);
-                        }
-                        return res.sendStatus(200);
-                    } else {
-                        throw txErr;
-                    }
-                }
-            } else {
-                // Entorno standalone / test en memoria:
-                // Pre-verificación atómica de disponibilidad de stock para todos los productos
-                for (const item of order.productos) {
-                    const currentProd = await Product.findById(item.productoId);
-                    if (!currentProd || (currentProd.stock || 0) < item.cantidad) {
-                        stockFailure = true;
-                        break;
-                    }
-                }
-
-                if (stockFailure) {
-                    console.error(`❌ [Webhook MP] Stock insuficiente para pedido ${orderId}`);
-                    await Order.findByIdAndUpdate(orderId, {
-                        estado: 'ConflictoStock',
-                        stockAlert: 'CRÍTICO: Stock insuficiente al momento de acreditar el pago (Mercado Pago ID: ' + paymentId + '). Requiere reposición de inventario o reembolso manual vía panel de Mercado Pago.',
-                        paymentProvider: 'mercadopago',
-                        paymentStatus: 'approved_stock_conflict',
-                        mpPaymentId: String(paymentId),
-                        mpStatus: paymentData.status,
-                        mpStatusDetail: paymentData.status_detail || null,
-                        paymentAmount: paymentData.transaction_amount,
-                        paymentCurrency: paymentData.currency_id
-                    });
-                    const { enviarEmailNotificacionAdmin, enviarConReintentos } = require('../config/email');
-                    if (enviarEmailNotificacionAdmin && enviarConReintentos) {
-                        const conflictOrder = await Order.findById(orderId);
-                        enviarConReintentos(() => enviarEmailNotificacionAdmin(conflictOrder), 3, 'Alerta conflicto stock').catch(console.error);
-                    }
-                    return res.sendStatus(200);
-                }
-
-                // Descuento atómico de stock
-                const claimedOrder = await Order.findOneAndUpdate(
-                    {
-                        _id: orderId,
-                        estado: { $nin: ['Pagado', 'Empaquetado', 'Enviado', 'Entregado'] }
-                    },
-                    {
-                        $set: {
-                            estado: 'Pagado',
-                            metodoPago: 'mercadopago',
-                            paymentProvider: 'mercadopago',
-                            paymentStatus: 'approved',
-                            mpPaymentId: String(paymentId),
-                            mpStatus: paymentData.status,
-                            mpStatusDetail: paymentData.status_detail || null,
-                            mpExternalReference: String(orderId),
-                            paymentAmount: paymentData.transaction_amount,
-                            paymentCurrency: paymentData.currency_id,
-                            paymentProcessedAt: new Date()
-                        }
-                    },
-                    { returnDocument: 'after' }
-                );
-
-                if (claimedOrder) {
-                    for (const item of claimedOrder.productos) {
-                        await Product.findOneAndUpdate(
-                            { _id: item.productoId, stock: { $gte: item.cantidad } },
-                            { $inc: { stock: -item.cantidad } }
-                        );
-                    }
-                    transactionSuccess = true;
-                }
-            }
-
-            // 6. Notificaciones por Email POST-COMMIT
-            if (transactionSuccess) {
-                const finalOrder = await Order.findById(orderId);
-                const { enviarEmailPagoAprobado, enviarEmailNotificacionAdmin, enviarConReintentos } = require('../config/email');
-                if (enviarEmailPagoAprobado) {
-                    enviarEmailPagoAprobado(finalOrder.datosEnvio, finalOrder).catch(console.error);
-                }
-                if (enviarEmailNotificacionAdmin && enviarConReintentos) {
-                    enviarConReintentos(() => enviarEmailNotificacionAdmin(finalOrder), 3, 'Notificación admin').catch(console.error);
-                }
-                console.log(`✅ [Webhook MP] Orden ${orderId} transicionada a Pagado exitosamente y stock decrementado.`);
-            }
-        } else if (['pending', 'in_process'].includes(paymentData.status)) {
-            await Order.findByIdAndUpdate(orderId, {
-                mpPaymentId: String(paymentId),
-                mpStatus: paymentData.status,
-                mpStatusDetail: paymentData.status_detail || null,
-                paymentStatus: 'pending'
-            });
-            console.log(`⏳ [Webhook MP] Pedido ${orderId} pendiente de acreditación (${paymentData.status_detail})`);
-        } else {
-            await Order.findByIdAndUpdate(orderId, {
-                mpPaymentId: String(paymentId),
-                mpStatus: paymentData.status,
-                mpStatusDetail: paymentData.status_detail || null,
-                paymentStatus: paymentData.status
-            });
-            console.log(`❌ [Webhook MP] Pedido ${orderId} falló o fue rechazado: ${paymentData.status}`);
-        }
+        await processMercadoPagoPaymentData(paymentId, paymentData, fallbackOrderId);
 
         res.sendStatus(200);
     } catch (error) {

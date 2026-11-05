@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLocation, Link } from 'react-router-dom'
-import { getPedidoById, getOrderByToken, subirComprobante, registerFromOrder } from '../../services/api'
+import { getPedidoById, getOrderByToken, subirComprobante, registerFromOrder, confirmarPagoMercadoPago } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { trackPurchase } from '../../utils/pixel'
@@ -37,11 +37,17 @@ export default function PedidoExito() {
     const params = new URLSearchParams(location.search)
     const orderId = params.get('external_reference') || params.get('orderId') || params.get('id')
     const token = params.get('token')
+    const rawPaymentId = params.get('payment_id') || params.get('collection_id')
+    const paymentId = rawPaymentId && rawPaymentId !== 'null' ? rawPaymentId : null
+
+    if (token) {
+      localStorage.setItem('looserfit_guest_token', token)
+    }
 
     if (!orderId && token) {
       getOrderByToken(token)
         .then(data => {
-          setPedido(data)
+          setPedido({ ...data, trackingToken: data.trackingToken || token })
           setComprobanteUrl(data.comprobante || '')
           trackPurchase(data)
         })
@@ -67,13 +73,33 @@ export default function PedidoExito() {
       return
     }
 
-    getPedidoById(orderId)
-      .then(data => {
-        setPedido(data)
+    const loadOrder = async () => {
+      if (paymentId) {
+        await confirmarPagoMercadoPago(orderId, paymentId).catch(() => null)
+      }
+      try {
+        const data = await getPedidoById(orderId, token)
+        const effectiveToken = data.trackingToken || token || localStorage.getItem('looserfit_guest_token')
+        setPedido({ ...data, trackingToken: effectiveToken })
         setComprobanteUrl(data.comprobante || '')
         trackPurchase(data)
-      })
-      .catch(() => setPedidoNotFound(true))
+      } catch {
+        if (token) {
+          try {
+            const data = await getOrderByToken(token)
+            setPedido({ ...data, trackingToken: token })
+            setComprobanteUrl(data.comprobante || '')
+            trackPurchase(data)
+            return
+          } catch {
+            // fallback a pedidoNotFound
+          }
+        }
+        setPedidoNotFound(true)
+      }
+    }
+
+    loadOrder()
   }, [location.search, pedido])
 
   const copyToClipboard = (text, field) => {

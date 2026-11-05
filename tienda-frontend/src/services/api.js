@@ -110,14 +110,32 @@ export async function crearPreferenciaPago(orderId, guestToken) {
   return res.json()
 }
 
-export async function getPedidoById(id) {
+export async function getPedidoById(id, guestToken) {
+  const headers = {
+    ...getAuthHeaders()
+  }
+  const effectiveGuestToken = guestToken || localStorage.getItem('looserfit_guest_token')
+  if (effectiveGuestToken) {
+    headers['x-guest-token'] = effectiveGuestToken
+  }
   const res = await fetch(`${BASE_URL}/orders/${id}`, {
-    headers: {
-      ...getAuthHeaders()
-    }
+    headers
   })
   if (!res.ok) throw new Error('Pedido no encontrado')
   return res.json()
+}
+
+export async function confirmarPagoMercadoPago(orderId, paymentId) {
+  const res = await fetch(`${BASE_URL}/payments/confirm-payment`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders()
+    },
+    body: JSON.stringify({ orderId, paymentId })
+  })
+  if (!res.ok) return null
+  return res.json().catch(() => null)
 }
 
 export async function actualizarEstadoPedido(id, estado) {

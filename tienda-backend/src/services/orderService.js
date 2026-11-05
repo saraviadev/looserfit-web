@@ -29,6 +29,46 @@ async function getNextOrderNumber() {
     return `#${String(nextSeq).padStart(3, '0')}`;
 }
 
+/**
+ * Descuenta stock atómicamente producto por producto con rollback compensatorio
+ * si algún ítem no tiene stock suficiente al momento de la operación.
+ */
+async function deductOrderStock(productos) {
+    const deducted = [];
+    for (const item of productos || []) {
+        const cantidad = Number(item.cantidad) || 0;
+        if (cantidad <= 0 || !item.productoId) continue;
+
+        const updated = await Product.findOneAndUpdate(
+            { _id: item.productoId, stock: { $gte: cantidad } },
+            { $inc: { stock: -cantidad } },
+            { returnDocument: 'after' }
+        );
+
+        if (!updated) {
+            for (const prev of deducted) {
+                await Product.findByIdAndUpdate(prev.productoId, { $inc: { stock: prev.cantidad } });
+            }
+            const err = new Error(`Stock insuficiente para ${item.nombre || item.productoId}`);
+            err.statusCode = 400;
+            throw err;
+        }
+
+        deducted.push({ productoId: item.productoId, cantidad });
+    }
+}
+
+/**
+ * Restaura el stock de los productos de una orden cuando se cancela o revierte.
+ */
+async function restoreOrderStock(productos) {
+    for (const item of productos || []) {
+        const cantidad = Number(item.cantidad) || 0;
+        if (cantidad <= 0 || !item.productoId) continue;
+        await Product.findByIdAndUpdate(item.productoId, { $inc: { stock: cantidad } });
+    }
+}
+
 const createOrder = async (orderData) => {
     const productos = orderData.productos || orderData.items || [];
     const { tipoEnvio, datosEnvio, usuario, brand } = orderData;
@@ -41,7 +81,7 @@ const createOrder = async (orderData) => {
         throw new Error("Modalidad de envío inválida: debe ser 'sucursal' o 'domicilio'.");
     }
 
-        if (!datosEnvio) {
+    if (!datosEnvio) {
         throw new Error('Los datos de envío son obligatorios.');
     }
 
@@ -106,6 +146,15 @@ const createOrder = async (orderData) => {
         totalCalculado += precioUnitario * cantidad;
     }
 
+    const resolvedProvider = orderData.paymentProvider || (orderData.metodoPago === 'transferencia' ? 'transferencia' : 'mercadopago');
+    const resolvedMetodo = orderData.metodoPago || (orderData.paymentProvider === 'transferencia' ? 'transferencia' : 'mercadopago');
+    const isTransferencia = resolvedProvider === 'transferencia' || resolvedMetodo === 'transferencia';
+
+    // Para compras por transferencia bancaria, descontar el stock automáticamente al confirmar el pedido
+    if (isTransferencia) {
+        await deductOrderStock(productosPedido);
+    }
+
     const orderNumber = await getNextOrderNumber();
     const shippingCost = SHIPPING_RATES[tipoEnvio];
     const totalFinal = totalCalculado + shippingCost;
@@ -123,11 +172,19 @@ const createOrder = async (orderData) => {
         trackingToken,
         shippingCost,
         comprobante: orderData.comprobante,
-        paymentProvider: orderData.paymentProvider || (orderData.metodoPago === 'transferencia' ? 'transferencia' : 'mercadopago'),
-        metodoPago: orderData.metodoPago || (orderData.paymentProvider === 'transferencia' ? 'transferencia' : 'mercadopago')
+        stockDeducted: isTransferencia,
+        paymentProvider: resolvedProvider,
+        metodoPago: resolvedMetodo
     });
 
-    await nuevoPedido.save();
+    try {
+        await nuevoPedido.save();
+    } catch (saveErr) {
+        if (isTransferencia) {
+            await restoreOrderStock(productosPedido).catch(console.error);
+        }
+        throw saveErr;
+    }
 
     // Enviar email al cliente (asincrónico)
     enviarEmailPedido(datosEnvio, nuevoPedido).catch(console.error);
@@ -146,6 +203,7 @@ const getAllOrders = async (query = {}) => {
 };
 
 const getOrdersByUser = async (usuarioId) => {
+    if (!usuarioId) return [];
     return await Order.find({ usuario: usuarioId, deleted: { $ne: true } }).sort({ createdAt: -1 });
 };
 
@@ -185,7 +243,39 @@ const updateOrderStatus = async (id, estado) => {
         throw error;
     }
 
-    const pedido = await Order.findByIdAndUpdate(id, { estado }, { returnDocument: 'after' });
+    const estadosConStockDescontado = ['Pagado', 'Empaquetado', 'Enviado', 'Entregado'];
+    const updateData = { estado };
+
+    // Si pasa a un estado confirmado (ej. Pagado) y aún no tenía el stock descontado, descontarlo atómicamente
+    if (estadosConStockDescontado.includes(estado) && !pedidoActual.stockDeducted) {
+        const claimed = await Order.findOneAndUpdate(
+            { _id: id, stockDeducted: { $ne: true } },
+            { $set: { stockDeducted: true } },
+            { returnDocument: 'after' }
+        );
+        if (claimed) {
+            try {
+                await deductOrderStock(pedidoActual.productos);
+                updateData.stockDeducted = true;
+            } catch (err) {
+                await Order.findByIdAndUpdate(id, { $set: { stockDeducted: false } });
+                throw err;
+            }
+        }
+    } else if (estado === 'Cancelado' && pedidoActual.stockDeducted) {
+        // Si se cancela una orden que ya había descontado stock, restaurar inventario atómicamente
+        const released = await Order.findOneAndUpdate(
+            { _id: id, stockDeducted: true },
+            { $set: { stockDeducted: false } },
+            { returnDocument: 'after' }
+        );
+        if (released) {
+            await restoreOrderStock(pedidoActual.productos);
+            updateData.stockDeducted = false;
+        }
+    }
+
+    const pedido = await Order.findByIdAndUpdate(id, updateData, { returnDocument: 'after' });
     
     if (pedido) {
         const { datosEnvio } = pedido;
@@ -214,10 +304,30 @@ const updateTracking = async (id, trackingNumber) => {
 
 const uploadComprobante = async (id, comprobantePath) => {
     const pedido = await Order.findById(id);
-    if (pedido && pedido.comprobante) {
+    if (!pedido) return null;
+    if (pedido.comprobante) {
         await deleteFromCloudinary(pedido.comprobante);
     }
-    return await Order.findByIdAndUpdate(id, { comprobante: comprobantePath }, { new: true });
+
+    const updateFields = { comprobante: comprobantePath };
+    if (!pedido.stockDeducted && Array.isArray(pedido.productos) && pedido.productos.length > 0) {
+        const claimed = await Order.findOneAndUpdate(
+            { _id: id, stockDeducted: { $ne: true } },
+            { $set: { stockDeducted: true } },
+            { returnDocument: 'after' }
+        );
+        if (claimed) {
+            try {
+                await deductOrderStock(pedido.productos);
+                updateFields.stockDeducted = true;
+            } catch (err) {
+                await Order.findByIdAndUpdate(id, { $set: { stockDeducted: false } });
+                throw err;
+            }
+        }
+    }
+
+    return await Order.findByIdAndUpdate(id, updateFields, { new: true });
 };
 
 // Soft delete: marcar como eliminado sin borrar datos ni comprobantes
@@ -257,16 +367,30 @@ const bulkRestoreOrders = async (ids) => {
 
 const reconcileStalePendingOrders = async (days = 7) => {
     const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const filter = {
+        estado: 'Pendiente',
+        comprobante: null,
+        mpPaymentId: null,
+        createdAt: { $lt: cutoff }
+    };
+
+    const staleWithStock = await Order.find({ ...filter, stockDeducted: true });
+    for (const staleOrder of staleWithStock) {
+        const released = await Order.findOneAndUpdate(
+            { _id: staleOrder._id, stockDeducted: true },
+            { $set: { stockDeducted: false } }
+        );
+        if (released) {
+            await restoreOrderStock(staleOrder.productos);
+        }
+    }
+
     return await Order.updateMany(
-        {
-            estado: 'Pendiente',
-            comprobante: null,
-            mpPaymentId: null,
-            createdAt: { $lt: cutoff }
-        },
+        filter,
         {
             $set: {
                 estado: 'Cancelado',
+                stockDeducted: false,
                 stockAlert: 'Cancelado automáticamente por inactividad prolongada (> 7 días)'
             }
         }
@@ -286,5 +410,7 @@ module.exports = {
     bulkDeleteOrders,
     restoreOrder,
     bulkRestoreOrders,
-    reconcileStalePendingOrders
+    reconcileStalePendingOrders,
+    deductOrderStock,
+    restoreOrderStock
 };

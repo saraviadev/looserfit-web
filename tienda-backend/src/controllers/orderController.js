@@ -1,3 +1,7 @@
+const orderService = require('../services/orderService');
+const Order = require('../models/Order');
+const jwt = require('jsonwebtoken');
+const { subirImagen, uploadComprobanteMulter, validateMagicBytes } = require('../config/storage');
 
 const verifyOrderComprobanteAccess = async (req, res, next) => {
     try {
@@ -97,20 +101,17 @@ function toTrackingDTO(order) {
     };
 }
 
-const orderService = require('../services/orderService');
-const Order = require('../models/Order');
-const jwt = require('jsonwebtoken');
-const { subirImagen, uploadComprobanteMulter, validateMagicBytes } = require('../config/storage');
-
 const createOrder = async (req, res) => {
     try {
-        const { productos, datosEnvio, total, tipoEnvio } = req.body;
+        const { productos, datosEnvio, total, tipoEnvio, paymentProvider, metodoPago } = req.body;
         
         const orderData = { 
             productos, 
             datosEnvio, 
             total, 
             tipoEnvio, 
+            paymentProvider,
+            metodoPago,
             usuario: req.user ? (req.user.id || req.user._id) : null,
             comprobante: null,
             brand: req.brandId  // Multi-marca: marca de la tienda donde se generó el pedido
@@ -137,6 +138,9 @@ const getAllOrders = async (req, res) => {
 const getOrdersMine = async (req, res) => {
     try {
         const userId = req.user ? (req.user.id || req.user._id) : null;
+        if (!userId) {
+            return res.status(401).json({ mensaje: 'No autenticado' });
+        }
         const orders = await orderService.getOrdersByUser(userId);
         res.json(orders);
     } catch (error) {
@@ -219,7 +223,8 @@ const updateStatus = async (req, res) => {
         if (!order) return res.status(404).json({ mensaje: 'Pedido no encontrado' });
         res.json({ mensaje: 'Estado actualizado', pedido: order });
     } catch (error) {
-        res.status(500).json({ mensaje: 'Error al actualizar estado', error: error.message });
+        const statusCode = error.statusCode || 500;
+        res.status(statusCode).json({ mensaje: error.statusCode ? error.message : 'Error al actualizar estado', error: error.message });
     }
 };
 

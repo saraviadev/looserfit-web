@@ -605,4 +605,130 @@ describe('FASE 3 — Mercado Pago, Webhook Idempotente, FSM, Seguridad y Control
             orderService.updateOrderStatus(order._id, 'Pendiente')
         ).rejects.toThrow(/Transición de estado inválida/);
     });
+
+    test('F3-STOCK-TRANSFER: Compra por transferencia descuenta stock automáticamente al crear el pedido y lo restaura si se cancela', async () => {
+        const resCreate = await request(app)
+            .post('/api/orders/create?brand=fit')
+            .send({
+                productos: [{ productoId: productA._id, cantidad: 3 }],
+                tipoEnvio: 'sucursal',
+                metodoPago: 'transferencia',
+                paymentProvider: 'transferencia',
+                datosEnvio: {
+                    nombreCompleto: 'Cliente Transferencia',
+                    email: 'transfer@test.com',
+                    telefono: '1144556677',
+                    provincia: 'Buenos Aires',
+                    localidad: 'Quilmes',
+                    direccionSucursal: 'Sucursal Quilmes'
+                }
+            });
+
+        expect(resCreate.status).toBe(201);
+        expect(resCreate.body.pedido.metodoPago).toBe('transferencia');
+        expect(resCreate.body.pedido.stockDeducted).toBe(true);
+
+        // El stock inicial era 10, debe bajar automáticamente a 7 al comprar
+        let prodAfterCreate = await Product.findById(productA._id);
+        expect(prodAfterCreate.stock).toBe(7);
+
+        // Cuando el admin marca el pedido como Pagado y luego Empaquetado, NO debe volver a descontar stock
+        const orderId = resCreate.body.pedido._id;
+        await orderService.updateOrderStatus(orderId, 'Pagado');
+        await orderService.updateOrderStatus(orderId, 'Empaquetado');
+
+        let prodAfterPaid = await Product.findById(productA._id);
+        expect(prodAfterPaid.stock).toBe(7);
+
+        // Si el pedido se cancela, debe restaurar el stock a 10
+        const canceledOrder = await orderService.updateOrderStatus(orderId, 'Cancelado');
+        expect(canceledOrder.estado).toBe('Cancelado');
+        expect(canceledOrder.stockDeducted).toBe(false);
+
+        let prodAfterCancel = await Product.findById(productA._id);
+        expect(prodAfterCancel.stock).toBe(10);
+    });
+
+    test('F3-CONFIRM-MP: Endpoint /api/payments/confirm-payment confirma pago MP, descuenta stock y es idempotente con el webhook', async () => {
+        const order = await orderService.createOrder({
+            brand: brand._id,
+            productos: [{ productoId: productA._id, cantidad: 2 }],
+            tipoEnvio: 'sucursal',
+            datosEnvio: {
+                nombreCompleto: 'Comprador Confirm MP',
+                email: 'confirm@test.com',
+                telefono: '1133445566',
+                provincia: 'Buenos Aires',
+                localidad: 'Avellaneda',
+                direccionSucursal: 'Sucursal Correo'
+            }
+        });
+
+        const originalFetch = global.fetch;
+        global.fetch = jest.fn().mockImplementation((url) => {
+            if (url.includes('api.mercadopago.com/v1/payments/777099')) {
+                return Promise.resolve({
+                    ok: true,
+                    status: 200,
+                    json: () => Promise.resolve({
+                        status: 'approved',
+                        status_detail: 'accredited',
+                        currency_id: 'ARS',
+                        transaction_amount: order.total,
+                        external_reference: order._id.toString()
+                    })
+                });
+            }
+            return originalFetch(url);
+        });
+
+        try {
+            // 1. Confirmación activa desde el retorno a /pedido-exito
+            const resConfirm = await request(app)
+                .post('/api/payments/confirm-payment')
+                .send({ orderId: order._id.toString(), paymentId: '777099' });
+
+            expect(resConfirm.status).toBe(200);
+            expect(resConfirm.body.processed).toBe(true);
+            expect(resConfirm.body.estado).toBe('Pagado');
+            expect(resConfirm.body.stockDeducted).toBe(true);
+
+            let prodCheck = await Product.findById(productA._id);
+            expect(prodCheck.stock).toBe(8);
+
+            // 2. Si después llega el Webhook v1 con body.id (event ID) y body.data.id (payment ID), es idempotente
+            const reqWebhook = request(app).post('/api/payments/webhook');
+            const resWebhook = await signedWebhookRequest(reqWebhook, '777099')
+                .send({ id: 'event_notification_12345', type: 'payment', data: { id: '777099' } });
+
+            expect(resWebhook.status).toBe(200);
+
+            prodCheck = await Product.findById(productA._id);
+            expect(prodCheck.stock).toBe(8);
+        } finally {
+            global.fetch = originalFetch;
+        }
+    });
+
+    test('F3-GUEST-ISOLATION: getOrdersByUser con null/undefined devuelve [] y nunca filtra pedidos de invitados', async () => {
+        await orderService.createOrder({
+            brand: brand._id,
+            productos: [{ productoId: productA._id, cantidad: 1 }],
+            tipoEnvio: 'sucursal',
+            usuario: null,
+            datosEnvio: {
+                nombreCompleto: 'Invitado Privado',
+                email: 'privado@test.com',
+                telefono: '1133445566',
+                provincia: 'Buenos Aires',
+                localidad: 'Quilmes',
+                direccionSucursal: 'Sucursal 1'
+            }
+        });
+
+        const ordersNull = await orderService.getOrdersByUser(null);
+        const ordersUndefined = await orderService.getOrdersByUser(undefined);
+        expect(ordersNull).toEqual([]);
+        expect(ordersUndefined).toEqual([]);
+    });
 });

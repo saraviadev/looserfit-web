@@ -57,6 +57,7 @@ const orderSchema = new mongoose.Schema({
     paymentAmount: { type: Number, default: null },
     paymentCurrency: { type: String, default: 'ARS' },
     paymentProcessedAt: { type: Date, default: null },
+    stockDeducted: { type: Boolean, default: false },
     stockAlert: { type: String, default: null },
 
     // Soft delete — permite restaurar pedidos eliminados por error
