@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
+import { registrarEventoTrafico } from '../../services/api'
 import './WhatsAppPromo.css'
 
 const WHATSAPP_GROUP_URL = 'https://chat.whatsapp.com/Kdz5oNcPWx97qbg7QeV8AG'
@@ -78,6 +79,12 @@ export default function WhatsAppPromo() {
         target="_blank"
         rel="noopener noreferrer"
         className="wa-promo-card__cta"
+        onClick={() => {
+          registrarEventoTrafico({
+            type: 'whatsapp_click',
+            path: location.pathname || '/'
+          }).catch(() => null)
+        }}
       >
         <svg
           className="wa-promo-card__wa-icon"

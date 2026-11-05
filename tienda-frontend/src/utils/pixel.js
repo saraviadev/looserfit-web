@@ -116,3 +116,100 @@ export function trackPurchase(pedido) {
     order_id: String(pedido.orderNumber || pedido._id || '')
   })
 }
+
+// Fallback en memoria por si el navegador in-app de Instagram/Safari bloquea sessionStorage
+const trackedSignaturesMemory = new Set()
+
+/**
+ * Detecta si la visita actual provino de un anuncio de Meta Ads (?fbclid=..., utm_source=meta_ads, etc.),
+ * de Instagram orgánico (bio/historias) o entrada directa, y lo registra en el backend para el panel Admin.
+ */
+export function detectAndTrackVisitSource(registrarEventoTraficoFn) {
+  if (typeof window === 'undefined') return
+
+  try {
+    const params = new URLSearchParams(window.location.search)
+    // No contabilizar visitas técnicas al propio panel admin
+    if (window.location.pathname.startsWith('/admin')) return
+
+    const fbclid = params.get('fbclid')
+    const utmSource = (params.get('utm_source') || '').toLowerCase().trim()
+    const utmMedium = (params.get('utm_medium') || '').toLowerCase().trim()
+    const utmCampaign = (params.get('utm_campaign') || '').trim()
+    const adId = params.get('ad_id') || params.get('campaign_id') || params.get('adset_id')
+    const igsh = params.get('igsh') || params.get('igshid')
+    const referrer = (document.referrer || '').toLowerCase()
+
+    const hasAdParams = Boolean(
+      fbclid ||
+      adId ||
+      utmCampaign ||
+      utmSource.includes('meta') ||
+      utmSource.includes('anuncio') ||
+      utmSource.includes('fb') ||
+      utmSource.includes('facebook') ||
+      utmSource.includes('ig_ads') ||
+      ['paid', 'cpc', 'ppc', 'ad', 'ads', 'anuncio', 'meta_ads', 'paid_social'].includes(utmMedium)
+    )
+
+    const hasIgOrganic = Boolean(
+      !hasAdParams && (
+        igsh ||
+        utmSource === 'ig' ||
+        utmSource === 'instagram' ||
+        utmSource === 'bio' ||
+        referrer.includes('instagram.com')
+      )
+    )
+
+    let source = 'direct'
+    if (hasAdParams) {
+      source = 'meta_ads'
+    } else if (hasIgOrganic) {
+      source = 'instagram'
+    }
+
+    // Clave de sesión aislada a prueba de navegadores privados (Safari / IG in-app browser)
+    const sigDetail = utmCampaign || utmSource || (fbclid ? fbclid.slice(0, 12) : 'base')
+    const sessionSignature = `looserfit_visit_tracked_${source}_${sigDetail}`
+
+    if (trackedSignaturesMemory.has(sessionSignature)) return
+    let alreadyInStorage = false
+    try {
+      alreadyInStorage = Boolean(sessionStorage.getItem(sessionSignature))
+    } catch {
+      // sessionStorage bloqueado en modo privado: usamos memoria
+    }
+    if (alreadyInStorage) return
+
+    trackedSignaturesMemory.add(sessionSignature)
+    try {
+      sessionStorage.setItem(sessionSignature, 'true')
+    } catch {
+      // ignorar si sessionStorage está restringido
+    }
+
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth <= 768
+
+    if (typeof registrarEventoTraficoFn === 'function') {
+      registrarEventoTraficoFn({
+        type: 'visit',
+        source,
+        device: isMobile ? 'mobile' : 'desktop',
+        path: window.location.pathname || '/',
+        utmSource: utmSource || null,
+        utmMedium: utmMedium || null,
+        utmCampaign: utmCampaign || null,
+        hasFbclid: Boolean(fbclid),
+        referrer: document.referrer || null
+      }).then((res) => {
+        if (!res) {
+          trackedSignaturesMemory.delete(sessionSignature)
+          try { sessionStorage.removeItem(sessionSignature) } catch { /* ignore */ }
+        }
+      })
+    }
+  } catch {
+    // Nunca interrumpir el renderizado de la tienda
+  }
+}

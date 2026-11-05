@@ -511,3 +511,56 @@ export async function actualizarEstadoArrepentimiento(id, status, resolutionNote
   if (!res.ok) throw new Error('Error al actualizar estado de la solicitud')
   return res.json()
 }
+
+// --- ANALÍTICA DE TRÁFICO Y ATRIBUCIÓN DE ANUNCIOS (META ADS) ---
+export async function registrarEventoTrafico(payload) {
+  const sendTrack = async () => {
+    const res = await fetch(`${BASE_URL}/admin/traffic/track`, {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...payload,
+        brand: payload?.brand || getBrandSlug()
+      })
+    })
+    if (!res.ok) throw new Error('Track failed')
+    return res.json().catch(() => ({ ok: true }))
+  }
+
+  try {
+    return await sendTrack()
+  } catch {
+    // Reintento automático a los 3s por si el servidor estaba despertando (cold start)
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        sendTrack().then(resolve).catch(() => resolve(null))
+      }, 3000)
+    })
+  }
+}
+
+export async function getTrafficStats(brandSlug) {
+  const headers = { ...getAuthHeaders() }
+  if (isLocal) {
+    headers['x-dev-preview'] = 'true'
+  }
+  const q = brandSlug ? `?brand=${encodeURIComponent(brandSlug)}` : ''
+  const res = await fetch(`${BASE_URL}/admin/traffic/stats${q}`, { headers })
+  if (!res.ok) throw new Error('Error al obtener estadísticas de tráfico')
+  return res.json()
+}
+
+export async function clearTrafficStats(brandSlug) {
+  const headers = { ...getAuthHeaders() }
+  if (isLocal) {
+    headers['x-dev-preview'] = 'true'
+  }
+  const q = brandSlug ? `?brand=${encodeURIComponent(brandSlug)}` : ''
+  const res = await fetch(`${BASE_URL}/admin/traffic/clear${q}`, {
+    method: 'DELETE',
+    headers
+  })
+  if (!res.ok) throw new Error('Error al reiniciar contador')
+  return res.json()
+}

@@ -917,3 +917,209 @@
   background: #2e7d32;
   color: #fff;
 }
+
+/* ── PANEL DE TRÁFICO WEB Y META ADS ── */
+.traffic-panel {
+  margin-bottom: 2.2rem;
+}
+
+.traffic-panel__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding-bottom: 1rem;
+  margin-bottom: 1.25rem;
+  border-bottom: var(--border-thin);
+}
+
+.traffic-panel__sub {
+  font-size: 0.82rem;
+  color: var(--gray-3);
+  margin: 0.25rem 0 0;
+  line-height: 1.45;
+}
+
+.traffic-range-tabs {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.traffic-tab {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--gray-4);
+  background: var(--white);
+  color: var(--gray-2);
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.traffic-tab:hover {
+  border-color: var(--black);
+  color: var(--black);
+}
+
+.traffic-tab--active {
+  background: var(--black);
+  color: var(--white);
+  border-color: var(--black);
+}
+
+.traffic-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.traffic-stat-card {
+  background: #faf9f6;
+  border: 1px solid var(--gray-4);
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.traffic-stat-card--highlight {
+  background: #f4f1ea;
+  border-color: #111111;
+}
+
+.traffic-stat-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.traffic-stat-card__label {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gray-2);
+  font-weight: 700;
+}
+
+.traffic-stat-card__pill {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  background: #111111;
+  color: #ffffff;
+  padding: 0.15rem 0.45rem;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.traffic-stat-card__value {
+  font-family: var(--font-display);
+  font-size: 2.35rem;
+  line-height: 1;
+  color: var(--black);
+  margin: 0.15rem 0;
+}
+
+.traffic-stat-card__hint {
+  font-size: 0.75rem;
+  color: var(--gray-3);
+  line-height: 1.35;
+}
+
+.traffic-adlink-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+  flex-wrap: wrap;
+  background: #faf9f6;
+  border: 1px solid var(--gray-4);
+  padding: 1rem 1.2rem;
+  margin-bottom: 1.35rem;
+}
+
+.traffic-adlink-bar__info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+  color: var(--gray-2);
+  max-width: 680px;
+}
+
+.traffic-adlink-bar__info strong {
+  color: var(--black);
+  font-size: 0.85rem;
+}
+
+.traffic-adlink-bar__url {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  background: #eae6df;
+  color: #111111;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid #d6d1c4;
+  margin-top: 0.15rem;
+  word-break: break-all;
+}
+
+.traffic-adlink-bar__actions {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.traffic-recent__header h4 {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gray-2);
+  margin-bottom: 0.75rem;
+}
+
+.traffic-badge {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.22rem 0.55rem;
+  display: inline-block;
+  font-weight: 700;
+  border-radius: 3px;
+}
+
+.traffic-badge--ads {
+  background: #111111;
+  color: #ffffff;
+}
+
+.traffic-badge--ig {
+  background: #eae6df;
+  color: #2b2926;
+  border: 1px solid #d4d0c8;
+}
+
+.traffic-badge--direct {
+  background: #f2f2f2;
+  color: #555555;
+}
+
+@media (max-width: 960px) {
+  .traffic-stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .traffic-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}

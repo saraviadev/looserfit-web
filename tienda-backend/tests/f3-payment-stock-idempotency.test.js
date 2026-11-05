@@ -731,4 +731,79 @@ describe('FASE 3 — Mercado Pago, Webhook Idempotente, FSM, Seguridad y Control
         expect(ordersNull).toEqual([]);
         expect(ordersUndefined).toEqual([]);
     });
+
+    test('F3-TRAFFIC-META-ADS: Registra correctamente visitas desde el link de Meta Ads, Instagram orgánico, directo y clics a WhatsApp', async () => {
+        // 1. Visita usando el link exacto del botón Copiar (?utm_source=meta_ads&utm_medium=anuncio)
+        const resAd1 = await request(app)
+            .post('/api/admin/traffic/track')
+            .send({
+                type: 'visit',
+                source: 'meta_ads',
+                device: 'mobile',
+                path: '/',
+                utmSource: 'meta_ads',
+                utmMedium: 'anuncio',
+                brand: 'fit'
+            });
+        expect(resAd1.status).toBe(201);
+
+        // 2. Visita con fbclid automático de Instagram Ads
+        const resAd2 = await request(app)
+            .post('/api/admin/traffic/track')
+            .send({
+                type: 'visit',
+                source: 'meta_ads',
+                device: 'mobile',
+                path: '/',
+                hasFbclid: true,
+                brand: 'fit'
+            });
+        expect(resAd2.status).toBe(201);
+
+        // 3. Visita desde Instagram Bio orgánico
+        await request(app)
+            .post('/api/admin/traffic/track')
+            .send({
+                type: 'visit',
+                source: 'instagram',
+                device: 'mobile',
+                path: '/',
+                brand: 'fit'
+            });
+
+        // 4. Visita directa
+        await request(app)
+            .post('/api/admin/traffic/track')
+            .send({
+                type: 'visit',
+                source: 'direct',
+                device: 'desktop',
+                path: '/tienda',
+                brand: 'fit'
+            });
+
+        // 5. Clic al cartel de WhatsApp
+        await request(app)
+            .post('/api/admin/traffic/track')
+            .send({
+                type: 'whatsapp_click',
+                source: 'direct',
+                device: 'mobile',
+                path: '/',
+                brand: 'fit'
+            });
+
+        // 6. Consultar estadísticas como Admin
+        const statsRes = await request(app)
+            .get('/api/admin/traffic/stats?brand=fit')
+            .set('Authorization', `Bearer ${adminToken}`);
+
+        expect(statsRes.status).toBe(200);
+        expect(statsRes.body.summary.today.totalVisits).toBe(4);
+        expect(statsRes.body.summary.today.metaAdsVisits).toBe(2);
+        expect(statsRes.body.summary.today.instagramVisits).toBe(1);
+        expect(statsRes.body.summary.today.directVisits).toBe(1);
+        expect(statsRes.body.summary.today.whatsappClicks).toBe(1);
+        expect(statsRes.body.recentVisits.length).toBe(4);
+    });
 });

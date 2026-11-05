@@ -73,8 +73,22 @@ export default function AdminLayout() {
     )
   }
 
+  // Soporte de previsualización local en localhost (?preview=dev)
+  const isLocalHost = typeof window !== 'undefined' && (
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1'
+  )
+  const params = new URLSearchParams(location.search)
+  if (isLocalHost && params.get('preview') === 'dev') {
+    try { sessionStorage.setItem('looser_preview_dev', 'true') } catch { /* ignore */ }
+  }
+  const isLocalPreview = isLocalHost && (
+    params.get('preview') === 'dev' ||
+    (typeof window !== 'undefined' && sessionStorage.getItem('looser_preview_dev') === 'true')
+  )
+
   // ── LOGIN ──
-  if (!user || !user.isAdmin) {
+  if ((!user || !user.isAdmin) && !isLocalPreview) {
     return (
       <div className="admin-login">
         <div className="admin-login__box">
