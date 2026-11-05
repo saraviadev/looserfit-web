@@ -10,3 +10,7 @@
 
 2. **Cero Fricción:**
    Cualquier script, verificación de base de datos, prueba de frontend o backend que deba ejecutarse, ejecutala directamente con tus herramientas sin pedirle al usuario que lo haga manualmente.
+
+3. **Estética de Diseño Limpia y Natural (PROHIBIDO EL NEÓN Y ESTÉTICA "IA"):**
+   - **NUNCA** agregues efectos de neón, bordes brillantes/fosforescentes, resplandores (`box-shadow` de colores brillantes o `radial-gradient` luminosos), barridos de brillo (`shimmer`), anillos pulsantes ni exceso de emojis genéricos que parezcan generados por IA.
+   - Usá siempre paletas sobrias, editoriales y mates (tonos hueso/arena `#f4f1ea`, carbón/negro mate `#111111`, grises neutros), sombras naturales sutiles y transiciones orgánicas, lentas y fluidas (`cubic-bezier(0.22, 1, 0.36, 1)`).

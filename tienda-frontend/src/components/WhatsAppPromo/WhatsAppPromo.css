@@ -1,0 +1,217 @@
+.wa-promo-card {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 9500;
+  width: 298px;
+  background: #f4f1ea;
+  color: #111111;
+  border: 2px solid #c81e1e;
+  border-radius: 12px;
+  padding: 16px 17px;
+  box-shadow:
+    5px 5px 0px #8b1414,
+    0 12px 26px rgba(0, 0, 0, 0.16);
+  font-family: var(--font-body, 'Inter', sans-serif);
+
+  /* Estado inicial oculto para transición lenta y fluida */
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(0, 22px, 0) scale(0.985);
+  transition:
+    opacity 1.1s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 1.1s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 1.1s;
+  will-change: opacity, transform;
+}
+
+.wa-promo-card.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.wa-promo-card__close {
+  position: absolute;
+  top: 11px;
+  right: 11px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #78736a;
+  font-size: 18px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.wa-promo-card__close:hover {
+  background: rgba(17, 17, 17, 0.06);
+  color: #111111;
+}
+
+.wa-promo-card__header {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 8px;
+  padding-right: 22px;
+}
+
+.wa-promo-card__badge {
+  font-family: var(--font-mono, 'Space Mono', monospace);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #7c7569;
+}
+
+.wa-promo-card__title {
+  margin: 0;
+  font-family: var(--font-body, 'Inter', sans-serif);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #111111;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+.wa-promo-card__desc {
+  margin: 0 0 11px;
+  font-size: 12px;
+  line-height: 1.48;
+  color: #4a4742;
+}
+
+.wa-promo-card__desc strong {
+  color: #111111;
+  font-weight: 600;
+}
+
+.wa-promo-card__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 13px;
+}
+
+.wa-promo-card__pills span {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #2f2d29;
+  background: #e7e2d8;
+  border: 1px solid #d8d2c5;
+  padding: 2.5px 8px;
+  border-radius: 6px;
+}
+
+.wa-promo-card__cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9.5px 14px;
+  border-radius: 8px;
+  background: #111111;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  transition: background-color 0.22s ease, transform 0.22s ease;
+}
+
+.wa-promo-card__cta:hover {
+  background: #262626;
+}
+
+.wa-promo-card__wa-icon {
+  width: 17px;
+  height: 17px;
+  color: #25d366;
+  flex-shrink: 0;
+}
+
+.wa-promo-card__cta-arrow {
+  transition: transform 0.22s ease;
+  font-size: 13px;
+  color: #d4d0c8;
+}
+
+.wa-promo-card__cta:hover .wa-promo-card__cta-arrow {
+  transform: translateX(3px);
+}
+
+@media (max-width: 600px) {
+  .wa-promo-card {
+    bottom: 12px;
+    right: 12px;
+    width: 214px;
+    padding: 10px 11px;
+    border-width: 1.5px;
+    border-radius: 10px;
+    box-shadow:
+      3.5px 3.5px 0px #8b1414,
+      0 8px 18px rgba(0, 0, 0, 0.15);
+  }
+
+  .wa-promo-card__close {
+    top: 6px;
+    right: 6px;
+    width: 20px;
+    height: 20px;
+    font-size: 15px;
+  }
+
+  .wa-promo-card__header {
+    gap: 1px;
+    margin-bottom: 5px;
+    padding-right: 16px;
+  }
+
+  .wa-promo-card__badge {
+    font-size: 8px;
+  }
+
+  .wa-promo-card__title {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .wa-promo-card__desc {
+    font-size: 10.5px;
+    line-height: 1.35;
+    margin-bottom: 8px;
+  }
+
+  /* En móvil ocultamos las pastillas redundantes para que el cartel sea bien compacto */
+  .wa-promo-card__pills {
+    display: none;
+  }
+
+  .wa-promo-card__cta {
+    padding: 6.5px 10px;
+    font-size: 10.5px;
+    border-radius: 6px;
+    gap: 6px;
+  }
+
+  .wa-promo-card__wa-icon {
+    width: 13.5px;
+    height: 13.5px;
+  }
+
+  .wa-promo-card__cta-arrow {
+    font-size: 11px;
+  }
+}

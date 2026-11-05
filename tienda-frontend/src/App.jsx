@@ -31,6 +31,7 @@ import MisPedidos from './pages/MisPedidos/MisPedidos'
 import TrackingPedido from './pages/Tracking/TrackingPedido'
 import NotFound from './pages/NotFound/NotFound'
 import PendingReceiptAlert from './components/PendingReceiptAlert/PendingReceiptAlert'
+import WhatsAppPromo from './components/WhatsAppPromo/WhatsAppPromo'
 import { getHomeContent, BASE_URL } from './services/api'
 import { initMetaPixel, trackPageView } from './utils/pixel'
 import { useAuth } from './context/AuthContext'
@@ -118,7 +119,7 @@ function PublicGate({ children, homeLoading, comingSoon, onAuthClick, isDevBypas
         <div style={{
           position: 'fixed',
           bottom: '12px',
-          right: '12px',
+          left: '12px',
           zIndex: 99999,
           background: 'rgba(20, 20, 20, 0.95)',
           color: '#e0e0e0',
@@ -253,6 +254,7 @@ function BrandRoutes({ pathPrefix }) {
           <PublicGate {...publicGateProps}>
             <Navbar />
             <main><Home /></main>
+            <WhatsAppPromo />
             <Footer />
           </PublicGate>
         }/>
