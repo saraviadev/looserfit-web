@@ -93,8 +93,8 @@ const INFOS = {
         text: 'Los datos requeridos (nombre, apellido, DNI, dirección, teléfono, email) son utilizados únicamente para procesar tus pedidos, coordinar los envíos postales y remitirte actualizaciones de tu compra.'
       },
       {
-        heading: 'No cesión a terceros',
-        text: 'Bajo ninguna circunstancia vendemos, alquilamos ni cedemos tus datos personales a empresas de publicidad o bases de datos comerciales de terceros.'
+        heading: 'Analítica y medición publicitaria',
+        text: 'Bajo ninguna circunstancia vendemos ni alquilamos tus datos personales a bases de datos comerciales de terceros. Utilizamos herramientas de analítica y medición publicitaria (como Meta Pixel de Meta Platforms Inc.) para evaluar el rendimiento de nuestras campañas y mejorar tu experiencia en la tienda.'
       }
     ]
   }

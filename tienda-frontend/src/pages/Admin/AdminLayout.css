@@ -114,6 +114,65 @@
   background: var(--gray-1);
 }
 
+.admin-login__btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.admin-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.admin-password-wrap input {
+  padding-right: 2.75rem;
+}
+
+.admin-password-toggle {
+  position: absolute;
+  right: 0.65rem;
+  background: none;
+  border: none;
+  padding: 0.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gray-3);
+  cursor: pointer;
+  transition: color var(--transition);
+}
+
+.admin-password-toggle:hover {
+  color: var(--black);
+}
+
+.admin-login__forgot {
+  background: none;
+  border: none;
+  padding: 0.2rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gray-3);
+  cursor: pointer;
+  text-align: center;
+  transition: color var(--transition);
+}
+
+.admin-login__forgot:hover {
+  color: var(--black);
+}
+
+.admin-login__success {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: #1e7e34;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
 /* ── WRAPPER PANEL ── */
 .admin-wrapper {
   display: grid;

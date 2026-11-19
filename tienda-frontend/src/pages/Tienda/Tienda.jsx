@@ -65,7 +65,9 @@ export default function Tienda() {
       const isId = /^[0-9a-fA-F]{24}$/.test(catActiva)
       const categoriaId = activeCategoryObj?._id || (isId ? catActiva : null)
       
-      if (categoriaId) {
+      if (catActiva === 'ofertas') {
+        filtros.categoria = 'ofertas'
+      } else if (categoriaId) {
         filtros.categoria = categoriaId
       } else if (catActiva && !activeCategoryObj && categorias.length > 0) {
         // ...
@@ -90,14 +92,19 @@ export default function Tienda() {
     return () => { active = false }
   }, [catActiva, q, orden, activeCategoryObj, categorias.length])
 
-  // Filtrar por talle (búsqueda ya viene del backend)
+  // Filtrar por talle y ofertas (búsqueda ya viene del backend)
   const filtrados = productos.filter(p => {
+    if (catActiva === 'ofertas' && !(p.precioOferta && p.precioOferta > 0)) return false
     if (!talleActivo) return true
     return p.talles?.includes(talleActivo)
   })
 
-  // Ordenar
+  // Ordenar: disponibles arriba (stock > 0) y agotados abajo del todo (stock <= 0)
   const ordenados = [...filtrados].sort((a, b) => {
+    const dispA = (a.stock || 0) > 0 ? 1 : 0
+    const dispB = (b.stock || 0) > 0 ? 1 : 0
+    if (dispA !== dispB) return dispB - dispA
+
     const precioA = (a.precioOferta && a.precioOferta > 0) ? a.precioOferta : a.precio
     const precioB = (b.precioOferta && b.precioOferta > 0) ? b.precioOferta : b.precio
     if (orden === 'asc')       return precioA - precioB
@@ -151,6 +158,16 @@ export default function Tienda() {
                     </button>
                   </li>
                 ))}
+                {!categorias.some(c => c.name.toLowerCase().includes('oferta')) && (
+                  <li>
+                    <button
+                      className={`filter-btn ${catActiva === 'ofertas' ? 'filter-btn--active' : ''}`}
+                      onClick={() => handleCategoria('ofertas')}
+                    >
+                      Sale / Ofertas
+                    </button>
+                  </li>
+                )}
               </ul>
             </div>
 

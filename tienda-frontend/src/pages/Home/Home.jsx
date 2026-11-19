@@ -14,11 +14,13 @@ const CATEGORY_IMAGES = {
   'remeras':    { img: '/cat-remeras.jpg',    img2: '/cat-remeras.jpg' },
   'accesorios': { img: '/cat-accesorios.jpg', img2: '/cat-accesorios.jpg' },
   'sport':      { img: '/cat-sport.jpg',      img2: '/cat-sport.jpg' },
+  'ofertas':    { img: '/cat-ofertas.jpg',    img2: '/cat-ofertas.jpg' },
 }
 const DEFAULT_IMAGE = { img: '/cat-remeras.jpg', img2: '/cat-remeras.jpg' }
 
 const getCatImg = (name) => {
   const n = name.toLowerCase()
+  if (n.includes('oferta') || n.includes('sale')) return CATEGORY_IMAGES.ofertas
   if (n.includes('calzado') || n.includes('footwear')) return CATEGORY_IMAGES.calzado
   if (n.includes('abrigos') || n.includes('outerwear')) return CATEGORY_IMAGES.abrigos
   if (n.includes('pantalones') || n.includes('bottoms')) return CATEGORY_IMAGES.pantalones
@@ -28,6 +30,16 @@ const getCatImg = (name) => {
   return DEFAULT_IMAGE
 }
 
+const CATEGORY_ORDER = ['pantalones', 'remeras', 'abrigos', 'calzado', 'accesorios', 'deportivo', 'sport', 'oferta']
+
+const sortCategories = (cats) => {
+  const getRank = (name = '') => {
+    const n = name.toLowerCase()
+    const idx = CATEGORY_ORDER.findIndex(key => n.includes(key))
+    return idx === -1 ? CATEGORY_ORDER.length - 1 : idx
+  }
+  return [...cats].sort((a, b) => getRank(a.name) - getRank(b.name))
+}
 const COMMUNITY_FALLBACK = [
   { src: '/cat-remeras.jpg',    titulo: '',  descripcion: '' },
   { src: '/cat-abrigos.jpg',    titulo: '',  descripcion: '' },
@@ -52,10 +64,15 @@ export default function Home() {
   }
 
   useEffect(() => {
-    // Cargar productos de stock general como respaldo
+    // Cargar productos de stock general como respaldo (disponibles primero)
     getProductos({ soloPublicados: true })
       .then(data => {
-        setProductos(prev => (prev.length === 0) ? data.slice(0, 4) : prev)
+        const ordenadosPorStock = [...data].sort((a, b) => {
+          const dispA = (a.stock || 0) > 0 ? 1 : 0
+          const dispB = (b.stock || 0) > 0 ? 1 : 0
+          return dispB - dispA
+        })
+        setProductos(prev => (prev.length === 0) ? ordenadosPorStock.slice(0, 4) : prev)
         setLoading(prev => (prev ? false : prev))
       })
       .catch(err => {
@@ -65,7 +82,7 @@ export default function Home() {
 
     // Cargar categorías
     getCategories()
-      .then(setCategorias)
+      .then(data => setCategorias(sortCategories(data)))
       .catch(err => console.error('Error cargando categorías:', err))
   }, [])
 
@@ -76,7 +93,12 @@ export default function Home() {
           setHeroImages(data.heroImages)
         }
         if (Array.isArray(data.featuredProducts) && data.featuredProducts.length > 0) {
-          setProductos(data.featuredProducts.slice(0, 4))
+          const destacadosOrdenados = [...data.featuredProducts].sort((a, b) => {
+            const dispA = (a.stock || 0) > 0 ? 1 : 0
+            const dispB = (b.stock || 0) > 0 ? 1 : 0
+            return dispB - dispA
+          })
+          setProductos(destacadosOrdenados.slice(0, 4))
           setLoading(false)
         }
         if (Array.isArray(data.familyImages) && data.familyImages.length > 0) {
@@ -188,12 +210,13 @@ export default function Home() {
               const images = getCatImg(cat.name)
               // Mostrar solo la parte en español si hay "/"
               const label = cat.name.includes('/') ? cat.name.split('/')[1].trim() : cat.name
+              const isOfertaCat = cat.name.toLowerCase().includes('oferta')
               
               return (
                 <Link
                   key={cat._id}
-                  to={`/tienda?categoria=${cat._id}`}
-                  className="cat-card"
+                  to={`/tienda?categoria=${isOfertaCat ? 'ofertas' : cat._id}`}
+                  className={`cat-card ${isOfertaCat ? 'cat-card--wide' : ''}`}
                 >
                   <div className="cat-card__img-wrap">
                     <img src={images.img}  alt={cat.name} className="cat-img-1" />
@@ -203,6 +226,18 @@ export default function Home() {
                 </Link>
               )
             })}
+            {!categorias.some(c => c.name.toLowerCase().includes('oferta')) && (
+              <Link
+                to="/tienda?categoria=ofertas"
+                className="cat-card cat-card--wide"
+              >
+                <div className="cat-card__img-wrap">
+                  <img src={CATEGORY_IMAGES.ofertas.img}  alt="Ofertas" className="cat-img-1" />
+                  <img src={CATEGORY_IMAGES.ofertas.img2} alt="Ofertas" className="cat-img-2" />
+                </div>
+                <span className="cat-card__label">Ofertas</span>
+              </Link>
+            )}
           </div>
         </div>
       </section>

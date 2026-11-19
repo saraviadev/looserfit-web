@@ -48,10 +48,31 @@ const registerFromOrder = async (req, res) => {
     }
 };
 
+const forgotPassword = async (req, res) => {
+    try {
+        const result = await userService.requestPasswordReset(req.body?.email);
+        res.json(result);
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+};
+
+const resetPassword = async (req, res) => {
+    try {
+        const { email, code, newPassword } = req.body || {};
+        const result = await userService.resetPassword(email, code, newPassword);
+        res.json(result);
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+};
+
 module.exports = {
     register,
     login,
     getProfile,
     updateProfile,
-    registerFromOrder
+    registerFromOrder,
+    forgotPassword,
+    resetPassword
 };

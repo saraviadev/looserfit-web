@@ -22,6 +22,18 @@ const userSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
+    resetCode: {
+        type: String,
+        default: null
+    },
+    resetCodeExpires: {
+        type: Date,
+        default: null
+    },
+    resetCodeAttempts: {
+        type: Number,
+        default: 0
+    },
     createdAt: {
         type: Date,
         default: Date.now

@@ -21,7 +21,9 @@ const app = express();
 const allowedOrigins = [
     'http://localhost:5173',
     'http://localhost:5174',
+    'http://192.168.0.4:5173',
     'http://192.168.0.14:5173',
+    'http://100.82.167.80:5173',
     'https://looserfit-web-eight.vercel.app',
     'https://looserfit.com',
     'https://www.looserfit.com',

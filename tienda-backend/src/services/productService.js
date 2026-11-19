@@ -41,7 +41,11 @@ const getAllProducts = async (filtros = {}) => {
     let query = {};
     // Multi-marca: filtrar por brand si se provee
     if (filtros.brand) query.brand = filtros.brand;
-    if (filtros.categoria) query.categoria = filtros.categoria;
+    if (filtros.categoria === 'ofertas' || filtros.enOferta) {
+        query.precioOferta = { $gt: 0 };
+    } else if (filtros.categoria) {
+        query.categoria = filtros.categoria;
+    }
     if (filtros.publicado !== undefined) query.publicado = filtros.publicado;
     if (filtros.corte) query.tipo = filtros.corte;
     if (filtros.esNuevoDrop !== undefined) query.esNuevoDrop = filtros.esNuevoDrop;
@@ -54,7 +58,13 @@ const getAllProducts = async (filtros = {}) => {
     if (Product.schema.path('brand')) {
         q.populate('brand', 'slug name');
     }
-    return await q;
+    const products = await q;
+    // Priorizar productos con stock disponible arriba y agotados abajo del todo
+    return products.sort((a, b) => {
+        const dispA = (a.stock || 0) > 0 ? 1 : 0;
+        const dispB = (b.stock || 0) > 0 ? 1 : 0;
+        return dispB - dispA;
+    });
 };
 
 

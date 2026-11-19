@@ -7,11 +7,15 @@ const isLocal = hostname === 'localhost' ||
                 hostname === '127.0.0.1' || 
                 hostname.startsWith('192.168.') || 
                 hostname.startsWith('10.') || 
-                hostname.startsWith('172.')
+                hostname.startsWith('172.') ||
+                hostname.startsWith('100.')
 
-export const BASE_URL = import.meta.env.VITE_API_URL 
-  ? import.meta.env.VITE_API_URL.replace(/\/$/, '') 
-  : (isLocal ? `http://${hostname}:3000/api` : 'https://looserfit-api.onrender.com/api')
+const envApiUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, '')
+const isEnvLocalhost = envApiUrl && (envApiUrl.includes('localhost') || envApiUrl.includes('127.0.0.1'))
+
+export const BASE_URL = (isLocal && (!envApiUrl || isEnvLocalhost))
+  ? `http://${hostname}:3000/api`
+  : (envApiUrl || 'https://looserfit-api.onrender.com/api')
 
 // Helper para obtener el token guardado
 export const getAuthHeaders = () => {
@@ -395,6 +399,28 @@ export async function registerFromOrder(data) {
     throw new Error(d.error || 'No se pudo crear la cuenta')
   }
   return res.json()
+}
+
+export async function forgotPassword(email) {
+  const res = await fetch(`${BASE_URL}/auth/forgot-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'No se pudo enviar el código')
+  return data
+}
+
+export async function resetPassword(email, code, newPassword) {
+  const res = await fetch(`${BASE_URL}/auth/reset-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code, newPassword })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'No se pudo cambiar la contraseña')
+  return data
 }
 
 // --- ADMIN NEWSLETTER ---
