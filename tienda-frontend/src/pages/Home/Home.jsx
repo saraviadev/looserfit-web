@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import Ticker from '../../components/Ticker/Ticker'
 import ProductCard from '../../components/ProductCard/ProductCard'
 import { getProductos, getHomeContent, getCategories } from '../../services/api'
-import { siteConfig } from '../../config/siteConfig'
+import { getBrandConfig } from '../../config/siteConfig'
+import { useBrand } from '../../context/BrandContext'
 import './Home.css'
 
 // Mapeo de imágenes para las categorías dinámicas
@@ -48,6 +49,9 @@ const COMMUNITY_FALLBACK = [
 ]
 
 export default function Home() {
+  const { brand } = useBrand()
+  const basePath = brand?.slug === 'sport' ? '/sport' : ''
+  const brandConfig = getBrandConfig(brand?.slug)
   const [productos,  setProductos]  = useState([])
   const [categorias, setCategorias] = useState([])
   const [loading,   setLoading]   = useState(true)
@@ -170,7 +174,7 @@ export default function Home() {
         <div className="hero__cta">
           <p className="hero__label">Nueva temporada</p>
           <h1 className="hero__title">Nueva<br />Colección</h1>
-          <Link to="/tienda?ordenar=nuevodrop" className="btn btn-filled" style={{ transition: 'all 0.3s' }}>
+          <Link to={`${basePath}/tienda?ordenar=nuevodrop`} className="btn btn-filled" style={{ transition: 'all 0.3s' }}>
             Ver Colección →
           </Link>
         </div>
@@ -184,7 +188,7 @@ export default function Home() {
         <div className="container">
           <div className="section-title">
             <span>STOCK COMPLETO</span>
-            <Link to="/tienda">Ver todo</Link>
+            <Link to={`${basePath}/tienda`}>Ver todo</Link>
           </div>
 
           <div className="product-grid">
@@ -215,7 +219,7 @@ export default function Home() {
               return (
                 <Link
                   key={cat._id}
-                  to={`/tienda?categoria=${isOfertaCat ? 'ofertas' : cat._id}`}
+                  to={`${basePath}/tienda?categoria=${isOfertaCat ? 'ofertas' : cat._id}`}
                   className={`cat-card ${isOfertaCat ? 'cat-card--wide' : ''}`}
                 >
                   <div className="cat-card__img-wrap">
@@ -228,7 +232,7 @@ export default function Home() {
             })}
             {!categorias.some(c => c.name.toLowerCase().includes('oferta')) && (
               <Link
-                to="/tienda?categoria=ofertas"
+                to={`${basePath}/tienda?categoria=ofertas`}
                 className="cat-card cat-card--wide"
               >
                 <div className="cat-card__img-wrap">
@@ -246,16 +250,16 @@ export default function Home() {
       <section className="family-section">
         <div className="family-section__header container">
           <div>
-            <h2>{siteConfig.name}'s Family</h2>
+            <h2>{brandConfig.name}'s Family</h2>
             <p>Nuestros favoritos del mes.</p>
           </div>
           <a
-            href={`https://www.instagram.com/${siteConfig.socials.instagram.replace('@', '')}`}
+            href={`https://www.instagram.com/${brandConfig.socials.instagram.replace('@', '')}`}
             target="_blank"
             rel="noreferrer"
             className="family-section__ig"
           >
-            <img src={siteConfig.assets.logo} alt={siteConfig.name} />
+            <img src={brandConfig.assets.logo} alt={brandConfig.name} />
           </a>
         </div>
         <div className="family-carousel-wrap">
@@ -284,7 +288,7 @@ export default function Home() {
             <p>Solo 10 clientes entran cada mes a Looser Family. ¿Querés ser uno?</p>
             <ul>
               <li>Sacate una foto usando tu prenda comprada en nuestra pagina (Evaluamos fondo, outfit y Distinción)</li>
-              <li>Enviame tu foto por DM a {siteConfig.socials.instagram}.</li>
+              <li>Enviame tu foto por DM a {brandConfig.socials.instagram}.</li>
             </ul>
             <p className="family-pitch__footer">Los elegidos serán exhibidos en esta sección junto a sus @ de Instagram. Mucha suerte {'<3'}</p>
           </div>

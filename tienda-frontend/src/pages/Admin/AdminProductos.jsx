@@ -62,7 +62,7 @@ export default function AdminProductos() {
       try {
         const p = productos.find(x => x._id === id)
         if(p && !p.publicado) {
-          const data = await togglePublicadoProducto(id)
+          const data = await togglePublicadoProducto(id, activeBrand)
           setProductos(prev => prev.map(prod => (prod._id === id ? data.producto : prod)))
         }
       } catch { /* ignore */ }
@@ -78,7 +78,7 @@ export default function AdminProductos() {
       try {
         const p = productos.find(x => x._id === id)
         if(p && p.publicado) {
-          const data = await togglePublicadoProducto(id)
+          const data = await togglePublicadoProducto(id, activeBrand)
           setProductos(prev => prev.map(prod => (prod._id === id ? data.producto : prod)))
         }
       } catch { /* ignore */ }
@@ -94,7 +94,7 @@ export default function AdminProductos() {
     const ids = [...seleccionados]
     for (const id of ids) {
       try {
-        await eliminarProducto(id)
+        await eliminarProducto(id, activeBrand)
         setProductos(prev => prev.filter(p => p._id !== id))
       } catch { /* ignore */ }
     }
@@ -107,7 +107,7 @@ export default function AdminProductos() {
     const ids = [...seleccionados]
     setIsBulkActionLoading(true)
     try {
-      await bulkToggleDropProductos(ids, true)
+      await bulkToggleDropProductos(ids, true, activeBrand)
       setProductos(prev => prev.map(prod => (ids.includes(prod._id) ? { ...prod, esNuevoDrop: true } : prod)))
       setSeleccionados(new Set())
       setOpenBulkMenu(false)
@@ -123,7 +123,7 @@ export default function AdminProductos() {
     const ids = [...seleccionados]
     setIsBulkActionLoading(true)
     try {
-      await bulkToggleDropProductos(ids, false)
+      await bulkToggleDropProductos(ids, false, activeBrand)
       setProductos(prev => prev.map(prod => (ids.includes(prod._id) ? { ...prod, esNuevoDrop: false } : prod)))
       setSeleccionados(new Set())
       setOpenBulkMenu(false)
@@ -139,7 +139,7 @@ export default function AdminProductos() {
     const ok = await confirmModal({ title: '¿Eliminar producto?', message: `¿Eliminar "${nombre}"? Esta acción no se puede deshacer.`, isDanger: true })
     if (!ok) return
     try {
-      await eliminarProducto(id)
+      await eliminarProducto(id, activeBrand)
       setProductos(prev => prev.filter(p => p._id !== id))
       setSeleccionados(prev => { const n = new Set(prev); n.delete(id); return n })
     } catch {
@@ -149,7 +149,7 @@ export default function AdminProductos() {
 
   const handleToggle = async (id) => {
     try {
-      const data = await togglePublicadoProducto(id)
+      const data = await togglePublicadoProducto(id, activeBrand)
       setProductos(prev => prev.map(p => (p._id === id ? data.producto : p)))
     } catch {
       toast.error('No se pudo actualizar la visibilidad')
@@ -158,7 +158,7 @@ export default function AdminProductos() {
 
   const handleToggleDrop = async (id) => {
     try {
-      const data = await toggleDropProducto(id)
+      const data = await toggleDropProducto(id, activeBrand)
       setProductos(prev => prev.map(p => (p._id === id ? data.producto : p)))
     } catch {
       toast.error('No se pudo actualizar el estado drop')
@@ -358,7 +358,7 @@ export default function AdminProductos() {
                               ✏️ Editar
                             </Link>
                             <Link
-                              to={`/producto/${p._id}`}
+                              to={`${activeBrand === 'sport' ? '/sport' : ''}/producto/${p._id}`}
                               target="_blank"
                               className="table-dropdown__item"
                               onClick={() => setOpenMenu(null)}

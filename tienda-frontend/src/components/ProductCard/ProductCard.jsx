@@ -1,8 +1,11 @@
 import { Link } from 'react-router-dom'
+import { useBrand } from '../../context/BrandContext'
 import { optimizeImage } from '../../utils/imageOptimizer'
 import './ProductCard.css'
 
 export default function ProductCard({ producto, loading = false }) {
+  const { brand } = useBrand()
+  const basePath = brand?.slug === 'sport' ? '/sport' : ''
   if (loading) {
     return (
       <div className="product-card product-card--skeleton">
@@ -21,7 +24,7 @@ export default function ProductCard({ producto, loading = false }) {
   const tieneOferta = producto.precioOferta && producto.precioOferta > 0
 
   return (
-    <Link to={`/producto/${producto._id}`} className={`product-card ${tieneOferta ? 'product-card--oferta' : ''}`}>
+    <Link to={`${basePath}/producto/${producto._id}`} className={`product-card ${tieneOferta ? 'product-card--oferta' : ''}`}>
       <div className="product-card__img-wrap">
         <img
           src={imagen}

@@ -1,26 +1,35 @@
 import { useState, useEffect, useCallback } from 'react'
 import { getSolicitudesArrepentimiento, actualizarEstadoArrepentimiento } from '../../services/api'
+import { useAdminBrand } from '../../context/AdminBrandContext'
 import { useToast } from '../../context/ToastContext'
 import './Admin.css'
 
+const STATUS_BADGE_MAP = {
+  Recibido: 'pendiente',
+  EnRevision: 'empaquetado',
+  Procesado: 'pagado',
+  Rechazado: 'cancelado'
+}
+
 export default function AdminArrepentimientos() {
+  const { activeBrand } = useAdminBrand()
   const [solicitudes, setSolicitudes] = useState([])
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState('todos')
   const [updatingId, setUpdatingId] = useState(null)
-  const { showToast, confirmModal } = useToast()
+  const { toast, confirmModal } = useToast()
 
   const cargarSolicitudes = useCallback(async () => {
     try {
       setLoading(true)
-      const data = await getSolicitudesArrepentimiento()
+      const data = await getSolicitudesArrepentimiento({ brand: activeBrand })
       setSolicitudes(data)
     } catch (err) {
-      showToast(err.message || 'Error al cargar solicitudes de arrepentimiento', 'error')
+      toast.error(err.message || 'Error al cargar solicitudes de arrepentimiento')
     } finally {
       setLoading(false)
     }
-  }, [showToast])
+  }, [activeBrand, toast])
 
   useEffect(() => {
     cargarSolicitudes()
@@ -39,10 +48,10 @@ export default function AdminArrepentimientos() {
     try {
       setUpdatingId(id)
       await actualizarEstadoArrepentimiento(id, nuevoEstado, 'Actualizado desde panel admin')
-      showToast(`Solicitud actualizada a "${nuevoEstado}"`, 'success')
+      toast.success(`Solicitud actualizada a "${nuevoEstado}"`)
       await cargarSolicitudes()
     } catch (err) {
-      showToast(err.message || 'Error al actualizar estado', 'error')
+      toast.error(err.message || 'Error al actualizar estado')
     } finally {
       setUpdatingId(null)
     }
@@ -57,14 +66,14 @@ export default function AdminArrepentimientos() {
     <div className="admin-page">
       <div className="admin-page-header">
         <div>
-          <h1>Botón de Arrepentimiento (Disp. 954/2025)</h1>
-          <p className="admin-subtitle">
+          <h2 className="admin-page-title">Botón de Arrepentimiento (Disp. 954/2025)</h2>
+          <p className="admin-page-sub">
             Gestión y trazabilidad de solicitudes de revocación de compra conforme a Ley N° 24.240
           </p>
         </div>
         <button
           type="button"
-          className="admin-btn admin-btn--secondary"
+          className="admin-btn-secondary"
           onClick={cargarSolicitudes}
           disabled={loading}
         >
@@ -73,12 +82,12 @@ export default function AdminArrepentimientos() {
       </div>
 
       {/* Filtros */}
-      <div className="admin-filters" style={{ margin: '1.2rem 0', display: 'flex', gap: '0.6rem' }}>
+      <div className="traffic-range-tabs" style={{ marginBottom: '1.25rem' }}>
         {['todos', 'Recibido', 'EnRevision', 'Procesado', 'Rechazado'].map(st => (
           <button
             key={st}
             type="button"
-            className={`admin-filter-btn ${statusFilter === st ? 'admin-filter-btn--active' : ''}`}
+            className={`traffic-tab ${statusFilter === st ? 'traffic-tab--active' : ''}`}
             onClick={() => setStatusFilter(st)}
           >
             {st === 'todos' ? 'Todas' : st}
@@ -87,10 +96,12 @@ export default function AdminArrepentimientos() {
       </div>
 
       {loading ? (
-        <p style={{ color: '#aaa' }}>Cargando solicitudes...</p>
+        <p className="admin-loading">Cargando solicitudes...</p>
       ) : filtradas.length === 0 ? (
-        <div className="admin-empty-card" style={{ padding: '2rem', textAlign: 'center', background: '#141414', borderRadius: '8px' }}>
-          <p style={{ color: '#888' }}>No hay solicitudes de arrepentimiento registradas en esta categoría.</p>
+        <div className="admin-card">
+          <p className="admin-empty" style={{ padding: '1.5rem 0' }}>
+            No hay solicitudes de arrepentimiento registradas en esta categoría.
+          </p>
         </div>
       ) : (
         <div className="admin-table-wrap">
@@ -110,19 +121,17 @@ export default function AdminArrepentimientos() {
             <tbody>
               {filtradas.map(s => (
                 <tr key={s._id}>
-                  <td>
-                    <strong style={{ color: '#00e5ff', fontFamily: 'monospace' }}>
-                      {s.requestNumber}
-                    </strong>
+                  <td className="table-mono">
+                    <strong>{s.requestNumber}</strong>
                   </td>
-                  <td>
+                  <td className="table-mono">
                     {new Date(s.createdAt).toLocaleDateString('es-AR', {
                       day: '2-digit', month: '2-digit', year: 'numeric'
                     })}
                   </td>
                   <td>{s.customerName}</td>
                   <td>{s.customerEmail}</td>
-                  <td>
+                  <td className="table-mono">
                     <strong>{s.orderNumber || (s.orderId?.orderNumber) || 'N/A'}</strong>
                   </td>
                   <td>
@@ -131,7 +140,7 @@ export default function AdminArrepentimientos() {
                     </span>
                   </td>
                   <td>
-                    <span className={`badge badge--${s.status.toLowerCase()}`}>
+                    <span className={`order-status order-status--${STATUS_BADGE_MAP[s.status] || 'pendiente'}`}>
                       {s.status}
                     </span>
                   </td>
@@ -141,11 +150,11 @@ export default function AdminArrepentimientos() {
                       disabled={updatingId === s._id}
                       onChange={e => handleCambiarEstado(s._id, e.target.value)}
                       style={{
-                        background: '#222',
-                        color: '#fff',
-                        border: '1px solid #444',
+                        background: 'var(--white)',
+                        color: 'var(--black)',
+                        border: 'var(--border-thin)',
                         padding: '4px 8px',
-                        borderRadius: '4px'
+                        fontSize: '0.82rem'
                       }}
                     >
                       <option value="Recibido">Recibido</option>

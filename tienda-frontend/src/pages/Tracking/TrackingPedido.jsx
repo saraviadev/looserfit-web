@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
+import { useBrand } from '../../context/BrandContext'
+import { getBrandConfig } from '../../config/siteConfig'
 import { getOrderByToken } from '../../services/api'
 import './TrackingPedido.css'
 
 export default function TrackingPedido() {
   const { token } = useParams()
+  const { brand } = useBrand()
+  const brandConfig = getBrandConfig(brand?.slug)
+  const basePath = brand?.slug === 'sport' ? '/sport' : ''
   const [order, setOrder] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -30,7 +35,7 @@ export default function TrackingPedido() {
       <div className="tracking-error">
         <h2>Ups!</h2>
         <p>{error}</p>
-        <Link to="/" className="btn btn-filled">Volver al inicio</Link>
+        <Link to={basePath || '/'} className="btn btn-filled">Volver al inicio</Link>
       </div>
     </div>
   )
@@ -132,7 +137,16 @@ export default function TrackingPedido() {
         </div>
         
         <div className="tracking-footer">
-          <p>¿Tenés alguna duda? Contactanos por Instagram <a href="https://instagram.com/looser.fit" target="_blank" rel="noreferrer">@looser.fit</a></p>
+          <p>
+            ¿Tenés alguna duda? Contactanos por Instagram{' '}
+            <a
+              href={`https://instagram.com/${(brandConfig.socials?.instagram || '@looser.fit').replace(/^@/, '')}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {brandConfig.socials?.instagram || '@looser.fit'}
+            </a>
+          </p>
         </div>
       </div>
     </div>

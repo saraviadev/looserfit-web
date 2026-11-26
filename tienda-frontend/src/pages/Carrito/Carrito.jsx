@@ -1,12 +1,15 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useCart } from '../../context/CartContext'
+import { useBrand } from '../../context/BrandContext'
 
 import { getProductoById } from '../../services/api'
 import './Carrito.css'
 
 export default function Carrito() {
   const navigate = useNavigate()
+  const { brand } = useBrand()
+  const basePath = brand?.slug === 'sport' ? '/sport' : ''
 
   const { items, subtotal, updateCantidad, removeItem } = useCart()
   const [stocks, setStocks] = useState({})
@@ -43,7 +46,7 @@ export default function Carrito() {
         {items.length === 0 ? (
           <div className="carrito-empty">
             <p>Tu carrito esta vacio.</p>
-            <Link to="/tienda" className="btn">Ir a la tienda</Link>
+            <Link to={`${basePath}/tienda`} className="btn">Ir a la tienda</Link>
           </div>
         ) : (
           <div className="carrito-layout">
@@ -81,7 +84,7 @@ export default function Carrito() {
               </div>
               <button 
                 className="btn btn-filled carrito-resumen__cta" 
-                onClick={() => navigate('/checkout')}
+                onClick={() => navigate(`${basePath}/checkout`)}
                 disabled={hasNoStock}
               >
                 {hasNoStock ? 'Sin stock' : 'Finalizar compra'}

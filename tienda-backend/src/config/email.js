@@ -36,59 +36,60 @@ if (process.env.NODE_ENV !== 'test') {
     });
 }
 
-// ── Motor unificado de envío: Resend API HTTP con fallback a Nodemailer SMTP ──
-async function sendEmail({ to, bcc, subject, html }) {
+// ── Motor unificado de envío: Resend API HTTP y Nodemailer SMTP con fallback automático ──
+async function sendViaResend({ to, bcc, subject, html }) {
     const defaultFrom = `"${process.env.SITE_NAME || 'Looser Fit'}" <${process.env.EMAIL_USER || 'looserfit2004@gmail.com'}>`;
     let from = process.env.RESEND_FROM_EMAIL || process.env.EMAIL_FROM || defaultFrom;
 
-    // 1. Si existe API KEY de Resend, enviamos vía HTTP (puerto 443, sin bloqueos de puerto en Render)
-    const preferGmail = process.env.EMAIL_PROVIDER === 'gmail' || (!process.env.RESEND_API_KEY && process.env.EMAIL_PASS);
-    if (process.env.RESEND_API_KEY && !preferGmail) {
-        // En Resend, si no hay un dominio personalizado verificado en EMAIL_FROM, usar el remitente oficial de prueba
-        const configuredFrom = process.env.RESEND_FROM_EMAIL || process.env.EMAIL_FROM;
-        if (!configuredFrom || configuredFrom.includes('gmail.com')) {
-            from = `"${process.env.SITE_NAME || 'Looser Fit'}" <onboarding@resend.dev>`;
-        }
-        let recipientList;
-        if (to) {
-            recipientList = Array.isArray(to) ? to : [to];
-        } else if (process.env.EMAIL_USER) {
-            recipientList = [process.env.EMAIL_USER];
-        } else {
-            recipientList = ['looserfit2004@gmail.com'];
-        }
-
-        const payload = {
-            from,
-            to: recipientList,
-            subject,
-            html,
-            reply_to: process.env.EMAIL_USER || 'looserfit2004@gmail.com'
-        };
-
-        if (bcc) {
-            payload.bcc = Array.isArray(bcc) ? bcc : [bcc];
-        }
-
-        const res = await fetch('https://api.resend.com/emails', {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(payload)
-        });
-
-        if (!res.ok) {
-            const errText = await res.text();
-            throw new Error(`Resend HTTP ${res.status}: ${errText}`);
-        }
-
-        const data = await res.json();
-        return { success: true, messageId: data.id, provider: 'resend' };
+    // En Resend, si no hay un dominio personalizado verificado en EMAIL_FROM, usar el remitente oficial de prueba
+    const configuredFrom = process.env.RESEND_FROM_EMAIL || process.env.EMAIL_FROM;
+    if (!configuredFrom || configuredFrom.includes('gmail.com')) {
+        from = `"${process.env.SITE_NAME || 'Looser Fit'}" <onboarding@resend.dev>`;
     }
 
-    // 2. Fallback: Nodemailer SMTP (para pruebas locales cuando no hay RESEND_API_KEY)
+    let recipientList;
+    if (to) {
+        recipientList = Array.isArray(to) ? to : [to];
+    } else if (process.env.EMAIL_USER) {
+        recipientList = [process.env.EMAIL_USER];
+    } else {
+        recipientList = ['looserfit2004@gmail.com'];
+    }
+
+    const payload = {
+        from,
+        to: recipientList,
+        subject,
+        html,
+        reply_to: process.env.EMAIL_USER || 'looserfit2004@gmail.com'
+    };
+
+    if (bcc) {
+        payload.bcc = Array.isArray(bcc) ? bcc : [bcc];
+    }
+
+    const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+            'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+    });
+
+    if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Resend HTTP ${res.status}: ${errText}`);
+    }
+
+    const data = await res.json();
+    return { success: true, messageId: data.id, provider: 'resend' };
+}
+
+async function sendViaSmtp({ to, bcc, subject, html }) {
+    const defaultFrom = `"${process.env.SITE_NAME || 'Looser Fit'}" <${process.env.EMAIL_USER || 'looserfit2004@gmail.com'}>`;
+    const from = process.env.RESEND_FROM_EMAIL || process.env.EMAIL_FROM || defaultFrom;
+
     const mailOptions = {
         from,
         to: to || (bcc ? (process.env.EMAIL_USER || 'looserfit2004@gmail.com') : undefined),
@@ -100,6 +101,33 @@ async function sendEmail({ to, bcc, subject, html }) {
 
     const info = await transporter.sendMail(mailOptions);
     return { success: true, messageId: info?.messageId || 'mock-id', provider: 'smtp' };
+}
+
+async function sendEmail({ to, bcc, subject, html }) {
+    const preferGmail = process.env.EMAIL_PROVIDER === 'gmail' || (!process.env.RESEND_API_KEY && process.env.EMAIL_PASS);
+    const canCrossFallback = process.env.NODE_ENV !== 'test';
+
+    if (process.env.RESEND_API_KEY && !preferGmail) {
+        try {
+            return await sendViaResend({ to, bcc, subject, html });
+        } catch (resendErr) {
+            if (canCrossFallback && process.env.EMAIL_PASS) {
+                console.warn('⚠️  Resend falló, intentando fallback SMTP:', resendErr.message);
+                return await sendViaSmtp({ to, bcc, subject, html });
+            }
+            throw resendErr;
+        }
+    }
+
+    try {
+        return await sendViaSmtp({ to, bcc, subject, html });
+    } catch (smtpErr) {
+        if (canCrossFallback && process.env.RESEND_API_KEY) {
+            console.warn('⚠️  SMTP falló, intentando fallback Resend API:', smtpErr.message);
+            return await sendViaResend({ to, bcc, subject, html });
+        }
+        throw smtpErr;
+    }
 }
 
 // ── Helpers internos ──
@@ -130,14 +158,14 @@ function wrapHTML(titulo, contenido) {
     <body style="margin:0;padding:0;background:#f5f3ef;font-family:Arial,sans-serif">
       <div style="max-width:600px;margin:0 auto;padding:24px">
         <div style="background:#0d0d0d;padding:20px;text-align:center;margin-bottom:20px">
-          <p style="color:#fff;font-size:22px;font-weight:bold;letter-spacing:4px;margin:0">${(process.env.SITE_NAME || 'STORE').toUpperCase()}</p>
+          <p style="color:#fff;font-size:22px;font-weight:bold;letter-spacing:4px;margin:0">${(process.env.SITE_NAME || 'LOOSER FIT').toUpperCase()}</p>
         </div>
         <div style="background:#fff;padding:28px;border:1px solid #d4d0c8">
           <h2 style="color:#0d0d0d;margin-top:0">${titulo}</h2>
           ${contenido}
         </div>
         <p style="color:#8a8a8a;font-size:11px;text-align:center;margin-top:20px">
-          © ${new Date().getFullYear()} ${process.env.SITE_NAME || 'Store'} · ${process.env.SITE_LOCATION || 'Caba, Argentina'}
+          © ${new Date().getFullYear()} ${process.env.SITE_NAME || 'Looser Fit'} · ${process.env.SITE_LOCATION || 'Buenos Aires, Argentina'}
         </p>
       </div>
     </body>
@@ -148,7 +176,8 @@ function wrapHTML(titulo, contenido) {
 async function enviarEmailPedido(datosEnvio, pedido) {
     try {
         const trackingBaseUrl = (process.env.FRONTEND_URL_FIT || process.env.SITE_FRONTEND_URL || process.env.FRONTEND_URL || 'https://www.looserfit.com').replace(/\/$/, '');
-        const trackingLink = `${trackingBaseUrl}/seguimiento/${pedido.trackingToken}`;
+        const brandPrefix = (pedido.brand?.slug === 'sport' || pedido.brandSlug === 'sport') ? '/sport' : '';
+        const trackingLink = `${trackingBaseUrl}${brandPrefix}/seguimiento/${pedido.trackingToken}`;
 
         const direccionDetalle = pedido.tipoEnvio === 'sucursal'
             ? `<p style="margin:0 0 6px"><strong>Sucursal:</strong> ${datosEnvio.direccionSucursal || 'A convenir'}</p>`
@@ -188,7 +217,7 @@ async function enviarEmailPedido(datosEnvio, pedido) {
 
               <p style="margin-top:20px;color:#3d3d3d">
                 Cualquier consulta escribinos por 
-                <a href="https://instagram.com/${(process.env.SITE_INSTAGRAM || 'instagram').replace('@','')}" style="color:#0d0d0d">@${(process.env.SITE_INSTAGRAM || 'instagram').replace('@','')}</a>
+                <a href="https://instagram.com/${(process.env.SITE_INSTAGRAM || 'looser.fit').replace('@','')}" style="color:#0d0d0d">@${(process.env.SITE_INSTAGRAM || 'looser.fit').replace('@','')}</a>
               </p>`
         );
 
@@ -224,7 +253,7 @@ async function enviarEmailEmpaquetado(datosEnvio, pedido) {
 
         await sendEmail({
             to: datosEnvio.email,
-            subject: `📦 Tu pedido ${pedido.orderNumber} ya está listo - ${process.env.SITE_NAME || 'Store'}`,
+            subject: `📦 Tu pedido ${pedido.orderNumber} ya está listo - ${process.env.SITE_NAME || 'Looser Fit'}`,
             html
         });
 
@@ -254,7 +283,7 @@ async function enviarEmailPagoAprobado(datosEnvio, pedido) {
 
         await sendEmail({
             to: datosEnvio.email,
-            subject: `🎉 Pago aprobado - Orden ${pedido.orderNumber} - Looserfit`,
+            subject: `🎉 Pago aprobado - Orden ${pedido.orderNumber} - ${process.env.SITE_NAME || 'Looser Fit'}`,
             html
         });
 
@@ -269,7 +298,11 @@ async function enviarEmailPagoAprobado(datosEnvio, pedido) {
 // ── Email al cliente con código de seguimiento ──
 async function enviarEmailSeguimiento(datosEnvio, trackingNumber, orderNumber) {
     try {
-        const trackingUrl = `https://www.correoargentino.com.ar/seguimiento-de-envios?codigoSeguimiento=${trackingNumber}`;
+        const cleanTracking = String(trackingNumber || '').trim();
+        if (!datosEnvio?.email || !cleanTracking) {
+            return false;
+        }
+        const trackingUrl = `https://www.correoargentino.com.ar/seguimiento-de-envios?codigoSeguimiento=${encodeURIComponent(cleanTracking)}`;
 
         const html = wrapHTML(
             '¡Tu pedido está en camino! 📦',
@@ -279,7 +312,7 @@ async function enviarEmailSeguimiento(datosEnvio, trackingNumber, orderNumber) {
              <div style="background:#f5f3ef;padding:20px;margin:20px 0;text-align:center">
                <p style="margin:0 0 6px;color:#8a8a8a;font-size:13px">CÓDIGO DE SEGUIMIENTO</p>
                <p style="margin:0;font-size:24px;font-weight:bold;letter-spacing:3px;color:#0d0d0d">
-                 ${trackingNumber}
+                 ${cleanTracking}
                </p>
              </div>
 
@@ -298,7 +331,7 @@ async function enviarEmailSeguimiento(datosEnvio, trackingNumber, orderNumber) {
 
         await sendEmail({
             to: datosEnvio.email,
-            subject: `Tu pedido está en camino — Código ${trackingNumber}`,
+            subject: `Tu pedido está en camino — Código ${cleanTracking}`,
             html
         });
 
@@ -383,38 +416,38 @@ async function enviarEmailArrepentimiento(datos, solicitud) {
         });
 
         const html = wrapHTML(
-            `<h2 style="margin:0 0 16px;color:#ffffff;font-size:22px;letter-spacing:-0.5px">Solicitud de Arrepentimiento Registrada</h2>
-            <p style="margin:0 0 12px;color:#cccccc;line-height:1.6">Hola <strong>${solicitud.customerName || datos.customerName}</strong>,</p>
-            <p style="margin:0 0 16px;color:#cccccc;line-height:1.6">
+            'Solicitud de Arrepentimiento Registrada',
+            `<p style="margin:0 0 12px;color:#1a1a1a;line-height:1.6">Hola <strong>${solicitud.customerName || datos.customerName}</strong>,</p>
+            <p style="margin:0 0 16px;color:#3d3d3d;line-height:1.6">
                 Te confirmamos que hemos recibido tu solicitud de revocación conforme al <strong>Artículo 34 de la Ley N° 24.240</strong> y la <strong>Disposición 954/2025</strong> de la Subsecretaría de Defensa del Consumidor.
             </p>
 
-            <div style="background:#1a1a1a;border:1px solid #333333;border-radius:8px;padding:16px;margin:20px 0">
-                <table width="100%" cellpadding="6" cellspacing="0" style="color:#e0e0e0;font-size:14px">
+            <div style="background:#f5f3ef;border:1px solid #d4d0c8;padding:16px;margin:20px 0">
+                <table width="100%" cellpadding="6" cellspacing="0" style="color:#1a1a1a;font-size:14px">
                     <tr>
-                        <td width="40%" style="color:#888888"><strong>Código Oficial:</strong></td>
-                        <td><span style="display:inline-block;background:#333;color:#00e5ff;font-family:monospace;font-size:16px;font-weight:700;padding:4px 10px;border-radius:4px">${solicitud.requestNumber}</span></td>
+                        <td width="40%" style="color:#555555"><strong>Código Oficial:</strong></td>
+                        <td><span style="display:inline-block;background:#111111;color:#ffffff;font-family:monospace;font-size:15px;font-weight:700;padding:4px 10px">${solicitud.requestNumber}</span></td>
                     </tr>
                     <tr>
-                        <td style="color:#888888"><strong>Pedido Asociado:</strong></td>
+                        <td style="color:#555555"><strong>Pedido Asociado:</strong></td>
                         <td><strong>${solicitud.orderNumber || datos.orderNumber || 'No especificado'}</strong></td>
                     </tr>
                     <tr>
-                        <td style="color:#888888"><strong>Fecha y Hora:</strong></td>
+                        <td style="color:#555555"><strong>Fecha y Hora:</strong></td>
                         <td>${fechaFormateada} hs</td>
                     </tr>
                     <tr>
-                        <td style="color:#888888"><strong>Estado Inicial:</strong></td>
-                        <td><span style="color:#ffb74d">● Recibido</span></td>
+                        <td style="color:#555555"><strong>Estado Inicial:</strong></td>
+                        <td><span style="color:#9a5b00;font-weight:600">● Recibido</span></td>
                     </tr>
                 </table>
             </div>
 
-            <p style="margin:0 0 12px;color:#cccccc;line-height:1.6">
+            <p style="margin:0 0 12px;color:#3d3d3d;line-height:1.6">
                 <strong>Plazo de respuesta:</strong> Conforme al marco legal vigente, dentro de las <strong>24 horas hábiles</strong> siguientes nos pondremos en contacto por este mismo medio para coordinar la devolución del producto y el reintegro total del importe abonado sin costo alguno para vos.
             </p>
 
-            <p style="margin:20px 0 0;font-size:12px;color:#777777;border-top:1px solid #2a2a2a;padding-top:12px">
+            <p style="margin:20px 0 0;font-size:12px;color:#666666;border-top:1px solid #e5e2dc;padding-top:12px">
                 Ante cualquier duda podés responder directamente a este correo o contactarnos a ${contactEmail}.
             </p>`
         );

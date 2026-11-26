@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { getHomeContent, updateHeroImages, updateFamilyImages, updateHomeSettings, getProductos, updateFeaturedProducts } from '../../services/api'
+import { useAdminBrand } from '../../context/AdminBrandContext'
 import './Admin.css'
-// v3 - Featured products update verified
 
 export default function AdminHome() {
-  console.log('RENDERING AdminHome v4')
+  const { activeBrand } = useAdminBrand()
   const [heroItems, setHeroItems] = useState([])
   const [familyItems, setFamilyItems] = useState([])
   const [loading, setLoading] = useState(false)
@@ -27,7 +27,12 @@ export default function AdminHome() {
   const [searchQuery, setSearchQuery] = useState('')
 
   useEffect(() => {
-    getHomeContent()
+    setError('')
+    setMsg('')
+    setFamilyMsg('')
+    setSettingsMsg('')
+    setFeaturedMsg('')
+    getHomeContent(activeBrand)
       .then(data => {
         setHeroItems((data.heroImages || []).map((url, i) => ({ id: `existing-h-${i}`, src: url, file: null })))
         const fImgs = (data.familyImages || []).map((item, i) => {
@@ -44,17 +49,21 @@ export default function AdminHome() {
         if (comingSoon.launchDate) {
           const remainingMinutes = Math.max(Math.ceil((new Date(comingSoon.launchDate).getTime() - Date.now()) / 60000), 0)
           setComingSoonDurationMinutes(remainingMinutes.toString())
+        } else {
+          setComingSoonDurationMinutes('')
         }
         if (Array.isArray(data.featuredProducts)) {
           setFeaturedIds(data.featuredProducts.map(p => p._id))
+        } else {
+          setFeaturedIds([])
         }
       })
       .catch(() => setError('No se pudo cargar el home actual'))
 
-    getProductos()
+    getProductos({}, activeBrand)
       .then(setAllProducts)
       .catch(() => console.error('No se pudieron cargar productos para selección'))
-  }, [])
+  }, [activeBrand])
 
   const compressImage = (file, maxWidth = 800, quality = 0.6) => {
     return new Promise((resolve) => {
@@ -202,7 +211,7 @@ export default function AdminHome() {
         }
       })
       formData.append('heroData', JSON.stringify(heroData))
-      const data = await updateHeroImages(formData)
+      const data = await updateHeroImages(formData, activeBrand)
       setHeroItems((data.home.heroImages || []).map((url, i) => ({ id: `existing-h-${i}`, src: url, file: null })))
       setMsg('Hero actualizado correctamente')
     } catch (err) {
@@ -236,7 +245,7 @@ export default function AdminHome() {
         }
       })
       formData.append('familyData', JSON.stringify(familyData))
-      const data = await updateFamilyImages(formData)
+      const data = await updateFamilyImages(formData, activeBrand)
       
       const fImgs = (data.home.familyImages || []).map((item, i) => {
         if (typeof item === 'string') return { id: `existing-f-${i}`, src: item, titulo: '', descripcion: '', file: null }
@@ -270,7 +279,7 @@ export default function AdminHome() {
           emailMessage: comingSoonEmailMessage
         }
       }
-      const data = await updateHomeSettings(payload)
+      const data = await updateHomeSettings(payload, activeBrand)
       const comingSoon = data.home.comingSoon || {}
       setComingSoonEnabled(Boolean(comingSoon.enabled))
       setComingSoonMessage(comingSoon.message || 'Web prendida próximamente en:')
@@ -299,7 +308,7 @@ export default function AdminHome() {
     }
     setFeaturedLoading(true)
     try {
-      await updateFeaturedProducts(featuredIds)
+      await updateFeaturedProducts(featuredIds, activeBrand)
       setFeaturedMsg('Productos destacados guardados correctamente')
     } catch (err) {
       setError(err.message || 'Error al guardar destacados')
@@ -321,14 +330,14 @@ export default function AdminHome() {
 
   const filteredProducts = allProducts.filter(p => 
     p.nombre.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    p.categoria?.nombre?.toLowerCase().includes(searchQuery.toLowerCase())
+    p.categoria?.name?.toLowerCase().includes(searchQuery.toLowerCase())
   )
 
   return (
     <div>
       <div className="admin-page-header">
         <div>
-          <h2 className="admin-page-title">Contenido Home <span style={{color:'red', fontSize:'0.8rem'}}>(v4)</span></h2>
+          <h2 className="admin-page-title">Contenido Home</h2>
           <p className="admin-page-sub">Seleccioná y editá las imágenes visibles en el home.</p>
         </div>
       </div>
@@ -575,7 +584,7 @@ export default function AdminHome() {
                   <img src={p.imagenes[0]} style={{ width: '30px', height: '30px', objectFit: 'cover', borderRadius: '4px' }} alt="" />
                   <div style={{ flex: 1, overflow: 'hidden' }}>
                     <div style={{ fontSize: '0.75rem', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.nombre}</div>
-                    <div style={{ fontSize: '0.65rem', color: 'var(--gray-3)' }}>{p.categoria?.nombre}</div>
+                    <div style={{ fontSize: '0.65rem', color: 'var(--gray-3)' }}>{p.categoria?.name}</div>
                   </div>
                   {isSelected && <span style={{ color: 'var(--admin-primary)', fontWeight: 'bold', fontSize: '0.8rem' }}>✓</span>}
                 </div>

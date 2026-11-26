@@ -71,8 +71,9 @@ export async function getProductoById(id, brandSlug) {
 
 
 
-export async function getPedidos() {
-  const res = await fetch(`${BASE_URL}/orders/all`, {
+export async function getPedidos(deleted = false) {
+  const query = deleted ? '?deleted=true' : ''
+  const res = await fetch(`${BASE_URL}/orders/all${query}`, {
     headers: { ...getAuthHeaders() }
   })
   if (!res.ok) {
@@ -207,8 +208,9 @@ export async function actualizarTrackingPedido(id, trackingNumber) {
   return res.json()
 }
 
-export async function eliminarProducto(id) {
-  const res = await fetch(`${BASE_URL}/products/${id}`, { 
+export async function eliminarProducto(id, brandSlug) {
+  const slug = brandSlug || getBrandSlug()
+  const res = await fetch(`${BASE_URL}/products/${id}?brand=${slug}`, { 
     method: 'DELETE',
     headers: { ...getAuthHeaders() }
   })
@@ -216,8 +218,9 @@ export async function eliminarProducto(id) {
   return res.json()
 }
 
-export async function togglePublicadoProducto(id) {
-  const res = await fetch(`${BASE_URL}/products/${id}/toggle`, { 
+export async function togglePublicadoProducto(id, brandSlug) {
+  const slug = brandSlug || getBrandSlug()
+  const res = await fetch(`${BASE_URL}/products/${id}/toggle?brand=${slug}`, { 
     method: 'PATCH',
     headers: { ...getAuthHeaders() }
   })
@@ -225,8 +228,9 @@ export async function togglePublicadoProducto(id) {
   return res.json()
 }
 
-export async function toggleDropProducto(id) {
-  const res = await fetch(`${BASE_URL}/products/${id}/toggle-drop`, { 
+export async function toggleDropProducto(id, brandSlug) {
+  const slug = brandSlug || getBrandSlug()
+  const res = await fetch(`${BASE_URL}/products/${id}/toggle-drop?brand=${slug}`, { 
     method: 'PATCH',
     headers: { ...getAuthHeaders() }
   })
@@ -234,8 +238,9 @@ export async function toggleDropProducto(id) {
   return res.json()
 }
 
-export async function bulkToggleDropProductos(productIds, estado) {
-  const res = await fetch(`${BASE_URL}/products/bulk/toggle-drop`, {
+export async function bulkToggleDropProductos(productIds, estado, brandSlug) {
+  const slug = brandSlug || getBrandSlug()
+  const res = await fetch(`${BASE_URL}/products/bulk/toggle-drop?brand=${slug}`, {
     method: 'PATCH',
     headers: { 
       'Content-Type': 'application/json',
@@ -283,8 +288,9 @@ export async function getOrderByToken(token) {
   return res.json()
 }
 
-export async function updateHeroImages(formData) {
-  const res = await fetch(`${BASE_URL}/home/hero`, {
+export async function updateHeroImages(formData, brandSlug) {
+  const slug = brandSlug || getBrandSlug()
+  const res = await fetch(`${BASE_URL}/home/hero?brand=${slug}`, {
     method: 'PUT',
     headers: { ...getAuthHeaders() },
     body: formData,
@@ -302,8 +308,9 @@ export async function updateHeroImages(formData) {
   return res.json()
 }
 
-export async function updateFamilyImages(formData) {
-  const res = await fetch(`${BASE_URL}/home/family`, {
+export async function updateFamilyImages(formData, brandSlug) {
+  const slug = brandSlug || getBrandSlug()
+  const res = await fetch(`${BASE_URL}/home/family?brand=${slug}`, {
     method: 'PUT',
     headers: { ...getAuthHeaders() },
     body: formData,
@@ -319,8 +326,9 @@ export async function updateFamilyImages(formData) {
   return res.json()
 }
 
-export async function updateHomeSettings(settings) {
-  const res = await fetch(`${BASE_URL}/home/settings`, {
+export async function updateHomeSettings(settings, brandSlug) {
+  const slug = brandSlug || getBrandSlug()
+  const res = await fetch(`${BASE_URL}/home/settings?brand=${slug}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -341,8 +349,9 @@ export async function updateHomeSettings(settings) {
   return res.json()
 }
 
-export async function updateFeaturedProducts(productIds) {
-  const res = await fetch(`${BASE_URL}/home/featured`, {
+export async function updateFeaturedProducts(productIds, brandSlug) {
+  const slug = brandSlug || getBrandSlug()
+  const res = await fetch(`${BASE_URL}/home/featured?brand=${slug}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',

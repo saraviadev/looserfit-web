@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
+import { useBrand } from '../../context/BrandContext'
 import { getMisPedidos } from '../../services/api'
 import './MisPedidos.css'
 
 export default function MisPedidos() {
   const { user, loading: authLoading } = useAuth()
+  const { brand } = useBrand()
+  const basePath = brand?.slug === 'sport' ? '/sport' : ''
   const navigate = useNavigate()
   const [pedidos, setPedidos] = useState([])
   const [loading, setLoading] = useState(true)
@@ -13,7 +16,7 @@ export default function MisPedidos() {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      navigate('/', { state: { openAuth: true } })
+      navigate(basePath || '/', { state: { openAuth: true } })
       return
     }
 
@@ -29,7 +32,7 @@ export default function MisPedidos() {
           console.error(err)
         })
     }
-  }, [user, authLoading, navigate])
+  }, [user, authLoading, navigate, basePath])
 
   if (authLoading || loading) {
     return (
@@ -54,7 +57,7 @@ export default function MisPedidos() {
         {!pedidos.length ? (
           <div className="no-pedidos">
             <p>Aún no has realizado ninguna compra.</p>
-            <Link to="/tienda" className="btn btn-filled">Ir a la tienda</Link>
+            <Link to={`${basePath}/tienda`} className="btn btn-filled">Ir a la tienda</Link>
           </div>
         ) : (
           <div className="pedidos-list">
@@ -103,7 +106,7 @@ export default function MisPedidos() {
                 </div>
 
                 <div className="pedido-card__footer">
-                  <Link to={`/pedido-exito?orderId=${p._id}`} className="btn btn-secondary-outline">
+                  <Link to={`${basePath}/pedido-exito?orderId=${p._id}`} className="btn btn-secondary-outline">
                     Ver detalle / Subir comprobante
                   </Link>
                 </div>

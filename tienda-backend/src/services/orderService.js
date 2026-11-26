@@ -218,7 +218,7 @@ const getOrderByToken = async (token) => {
 // Máquina de Estados Finitos (FSM) para órdenes
 const VALID_TRANSITIONS = {
     Pendiente: ['Pagado', 'Cancelado'],
-    Pagado: ['Empaquetado', 'Cancelado'],
+    Pagado: ['Empaquetado', 'Enviado', 'Cancelado'],
     Empaquetado: ['Enviado', 'Cancelado'],
     Enviado: ['Entregado', 'Cancelado'],
     Entregado: [],
@@ -295,9 +295,28 @@ const updateOrderStatus = async (id, estado) => {
 };
 
 const updateTracking = async (id, trackingNumber) => {
-    const pedido = await Order.findByIdAndUpdate(id, { trackingNumber }, { new: true });
-    if (pedido && trackingNumber) {
-        enviarEmailSeguimiento(pedido.datosEnvio, trackingNumber, pedido.orderNumber).catch(console.error);
+    const cleanTracking = typeof trackingNumber === 'string' ? trackingNumber.trim() : '';
+    if (!cleanTracking) {
+        const err = new Error('El código de seguimiento es obligatorio');
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const existing = await Order.findById(id);
+    if (!existing) return null;
+
+    const updateData = { trackingNumber: cleanTracking };
+    if (['Pagado', 'Empaquetado'].includes(existing.estado)) {
+        updateData.estado = 'Enviado';
+    }
+
+    const pedido = await Order.findByIdAndUpdate(id, updateData, { returnDocument: 'after' });
+    let emailSent = false;
+    if (pedido && cleanTracking) {
+        emailSent = await enviarEmailSeguimiento(pedido.datosEnvio, cleanTracking, pedido.orderNumber);
+    }
+    if (pedido) {
+        Object.defineProperty(pedido, '_emailSent', { value: Boolean(emailSent), enumerable: false });
     }
     return pedido;
 };
@@ -327,7 +346,7 @@ const uploadComprobante = async (id, comprobantePath) => {
         }
     }
 
-    return await Order.findByIdAndUpdate(id, updateFields, { new: true });
+    return await Order.findByIdAndUpdate(id, updateFields, { returnDocument: 'after' });
 };
 
 // Soft delete: marcar como eliminado sin borrar datos ni comprobantes

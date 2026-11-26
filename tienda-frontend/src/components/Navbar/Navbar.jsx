@@ -50,6 +50,7 @@ export default function Navbar() {
   // Multi-marca: obtener datos de la marca activa
   const { brand } = useBrand()
   const brandConfig = getBrandConfig(brand?.slug)
+  const basePath = brand?.slug === 'sport' ? '/sport' : ''
 
   // Efecto scroll
   useEffect(() => {
@@ -146,7 +147,7 @@ export default function Navbar() {
                           {p.estado === 'Pendiente' && !p.comprobante && (
                             <div className="notif-alert-box">
                               <p>⚠️ Falta subir el comprobante de pago</p>
-                              <Link to={`/pedido-exito?orderId=${p._id}`} className="notif-alert-link" onClick={() => setNotificationsOpen(false)}>
+                              <Link to={`${basePath}/pedido-exito?orderId=${p._id}`} className="notif-alert-link" onClick={() => setNotificationsOpen(false)}>
                                 Subir ahora →
                               </Link>
                             </div>
@@ -192,7 +193,7 @@ export default function Navbar() {
                 <line x1="21" y1="21" x2="16.65" y2="16.65"/>
               </svg>
             </button>
-            <Link to="/carrito" className="cart-btn" aria-label="Carrito">
+            <Link to={`${basePath}/carrito`} className="cart-btn" aria-label="Carrito">
               <svg viewBox="0 0 24 24" fill="none" strokeWidth="2"
                    stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/>
@@ -215,8 +216,8 @@ export default function Navbar() {
           <button className="drawer__close" onClick={closeDrawer}>✕</button>
         </div>
         <ul className="drawer__links">
-          <li><Link to="/" onClick={closeDrawer}>Inicio</Link></li>
-          <li><Link to="/tienda" onClick={closeDrawer}>Tienda</Link></li>
+          <li><Link to={basePath || '/'} onClick={closeDrawer}>Inicio</Link></li>
+          <li><Link to={`${basePath}/tienda`} onClick={closeDrawer}>Tienda</Link></li>
         </ul>
         <div className="drawer__footer">
           Buenos Aires, Argentina<br />
@@ -235,7 +236,7 @@ export default function Navbar() {
               onChange={e => setSearchQuery(e.target.value)}
               onKeyDown={e => {
                 if (e.key === 'Enter') {
-                  navigate(`/tienda${searchQuery ? `?q=${encodeURIComponent(searchQuery)}` : ''}`)
+                  navigate(`${basePath}/tienda${searchQuery ? `?q=${encodeURIComponent(searchQuery)}` : ''}`)
                   setSearchOpen(false)
                   setSearchQuery('')
                 }

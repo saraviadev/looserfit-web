@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { getProductoById } from '../../services/api'
+import { useBrand } from '../../context/BrandContext'
 import { useCart } from '../../context/CartContext'
 import { useToast } from '../../context/ToastContext'
 import { optimizeImage } from '../../utils/imageOptimizer'
@@ -9,6 +10,8 @@ import './Producto.css'
 
 export default function Producto() {
   const { id } = useParams()
+  const { brand } = useBrand()
+  const basePath = brand?.slug === 'sport' ? '/sport' : ''
   const [producto,    setProducto]    = useState(null)
   const [loading,     setLoading]     = useState(true)
   const [error,       setError]       = useState(null)
@@ -61,7 +64,7 @@ export default function Producto() {
     <div className="producto-page">
       <div className="container">
         <p className="producto-error">Producto no encontrado.</p>
-        <Link to="/tienda" className="btn">← Volver a la tienda</Link>
+        <Link to={`${basePath}/tienda`} className="btn">← Volver a la tienda</Link>
       </div>
     </div>
   )
@@ -75,9 +78,9 @@ export default function Producto() {
 
         {/* Breadcrumb */}
         <div className="breadcrumb">
-          <Link to="/">Inicio</Link>
+          <Link to={basePath || '/'}>Inicio</Link>
           <span>/</span>
-          <Link to="/tienda">Tienda</Link>
+          <Link to={`${basePath}/tienda`}>Tienda</Link>
           <span>/</span>
           <span>{producto.nombre}</span>
         </div>

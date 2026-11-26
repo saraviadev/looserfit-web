@@ -34,15 +34,23 @@ export default function AdminPedido() {
 
   const handleTracking = async (e) => {
     e.preventDefault()
-    const num = e.target.tracking.value
+    const num = (e.target.tracking.value || '').trim()
+    if (!num) {
+      toast.warning('Ingresá un código de seguimiento válido')
+      return
+    }
     setSaving(true)
     try {
       const actualizado = await actualizarTrackingPedido(id, num)
       setPedido(actualizado.pedido)
       setSaving(false)
-      toast.success('Seguimiento postal actualizado correctamente')
-    } catch {
-      toast.error('Error al actualizar seguimiento postal')
+      if (actualizado.emailSent === false) {
+        toast.warning('Código guardado, pero falló el envío del email al cliente')
+      } else {
+        toast.success('Seguimiento actualizado y email enviado al cliente')
+      }
+    } catch (err) {
+      toast.error(err.message || 'Error al actualizar seguimiento postal')
       setSaving(false)
     }
   }
@@ -109,7 +117,7 @@ export default function AdminPedido() {
             placeholder="N° de seguimiento" 
             defaultValue={pedido.trackingNumber} 
             className="admin-input" 
-            style={{ flex: 1, padding: '0.5rem', borderRadius: '4px', border: '1px solid #444', background: '#222', color: '#fff' }}
+            style={{ flex: 1, padding: '0.6rem 0.85rem', border: 'var(--border-thin)', background: 'var(--white)', color: 'var(--black)' }}
           />
           <button type="submit" className="admin-btn-secondary" disabled={saving}>
             {saving ? 'Guardando...' : 'Guardar'}
@@ -147,16 +155,30 @@ export default function AdminPedido() {
         <div className="admin-card" style={{ marginTop: '1rem' }}>
           <h3 className="admin-card__title">Comprobante de Pago</h3>
           <div style={{ textAlign: 'center' }}>
-            <a href={pedido.comprobante} target="_blank" rel="noreferrer">
-              <img 
-                src={pedido.comprobante} 
-                alt="Comprobante" 
-                style={{ maxWidth: '100%', borderRadius: '8px', cursor: 'pointer' }} 
-              />
-            </a>
-            <p style={{ marginTop: '0.5rem', fontSize: '0.9rem', color: '#666' }}>
-              Haz clic en la imagen para verla en tamaño completo.
-            </p>
+            {pedido.comprobante.toLowerCase().includes('.pdf') ? (
+              <a
+                href={pedido.comprobante}
+                target="_blank"
+                rel="noreferrer"
+                className="admin-btn-secondary"
+                style={{ display: 'inline-block', textDecoration: 'none' }}
+              >
+                Ver / Descargar Comprobante PDF ↗
+              </a>
+            ) : (
+              <>
+                <a href={pedido.comprobante} target="_blank" rel="noreferrer">
+                  <img 
+                    src={pedido.comprobante} 
+                    alt="Comprobante" 
+                    style={{ maxWidth: '100%', borderRadius: '4px', cursor: 'pointer' }} 
+                  />
+                </a>
+                <p style={{ marginTop: '0.5rem', fontSize: '0.9rem', color: '#666' }}>
+                  Haz clic en la imagen para verla en tamaño completo.
+                </p>
+              </>
+            )}
           </div>
         </div>
       )}

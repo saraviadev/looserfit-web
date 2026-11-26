@@ -160,7 +160,7 @@ const updateProduct = async (id, updateData) => {
         }
     }
 
-    return await Product.findByIdAndUpdate(id, updateData, { new: true }).populate('categoria');
+    return await Product.findByIdAndUpdate(id, updateData, { returnDocument: 'after' }).populate('categoria');
 };
 
 const deleteProduct = async (id) => {
@@ -177,7 +177,7 @@ const deleteProduct = async (id) => {
 };
 
 const updateStock = async (id, cantidad) => {
-    return await Product.findByIdAndUpdate(id, { $inc: { stock: -cantidad } }, { new: true });
+    return await Product.findByIdAndUpdate(id, { $inc: { stock: -cantidad } }, { returnDocument: 'after' });
 };
 
 const toggleProductVisibility = async (id) => {
@@ -186,7 +186,7 @@ const toggleProductVisibility = async (id) => {
     return await Product.findByIdAndUpdate(
         id, 
         { $set: { publicado: !product.publicado } },
-        { new: true }
+        { returnDocument: 'after' }
     ).populate('categoria');
 };
 
@@ -196,7 +196,7 @@ const toggleProductDrop = async (id) => {
     return await Product.findByIdAndUpdate(
         id,
         { $set: { esNuevoDrop: !product.esNuevoDrop } },
-        { new: true }
+        { returnDocument: 'after' }
     ).populate('categoria');
 };
 

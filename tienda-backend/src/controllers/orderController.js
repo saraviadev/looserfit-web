@@ -233,9 +233,17 @@ const updateTracking = async (req, res) => {
         const { trackingNumber } = req.body;
         const order = await orderService.updateTracking(req.params.id, trackingNumber);
         if (!order) return res.status(404).json({ mensaje: 'Pedido no encontrado' });
-        res.json({ mensaje: 'Seguimiento actualizado', pedido: order });
+        const emailSent = Boolean(order._emailSent);
+        res.json({
+            mensaje: emailSent
+                ? 'Seguimiento actualizado y email enviado al cliente'
+                : 'Seguimiento actualizado, pero no se pudo enviar el email al cliente',
+            pedido: order,
+            emailSent
+        });
     } catch (error) {
-        res.status(500).json({ mensaje: 'Error al actualizar seguimiento', error: error.message });
+        const statusCode = error.statusCode || 500;
+        res.status(statusCode).json({ mensaje: error.statusCode ? error.message : 'Error al actualizar seguimiento', error: error.message });
     }
 };
 

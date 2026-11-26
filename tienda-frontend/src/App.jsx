@@ -32,6 +32,7 @@ import TrackingPedido from './pages/Tracking/TrackingPedido'
 import NotFound from './pages/NotFound/NotFound'
 import PendingReceiptAlert from './components/PendingReceiptAlert/PendingReceiptAlert'
 import WhatsAppPromo from './components/WhatsAppPromo/WhatsAppPromo'
+import ConsentNotice from './components/ConsentNotice/ConsentNotice'
 import { getHomeContent, BASE_URL, registrarEventoTrafico } from './services/api'
 import { initMetaPixel, trackPageView, detectAndTrackVisitSource } from './utils/pixel'
 import { useAuth } from './context/AuthContext'
@@ -308,6 +309,13 @@ function BrandRoutes({ pathPrefix }) {
             <Footer />
           </PublicGate>
         }/>
+        <Route path="*" element={
+          <>
+            <Navbar />
+            <main><NotFound /></main>
+            <Footer />
+          </>
+        }/>
       </Routes>
     </>
   )
@@ -344,6 +352,7 @@ function App() {
   return (
     <>
       <ScrollToTop />
+      <ConsentNotice />
       <Routes>
       {/* ── Rutas de Looser Fit (marca principal, pathPrefix vacío) ── */}
       <Route path="/*" element={

@@ -4,11 +4,35 @@
  */
 
 export const META_PIXEL_ID = import.meta.env.VITE_META_PIXEL_ID || '2223039155311034'
+export const SECONDARY_META_PIXEL_ID = '28830818503220568'
+export const COOKIE_CONSENT_KEY = 'cookie_consent'
 
-// Inicializar el script oficial de Meta Pixel dinámicamente si se configuró un Pixel ID
+export function getCookieConsent() {
+  if (typeof window === 'undefined') return null
+  try {
+    return localStorage.getItem(COOKIE_CONSENT_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function setCookieConsent(value) {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.setItem(COOKIE_CONSENT_KEY, value)
+  } catch {
+    // ignorar si localStorage está restringido
+  }
+}
+
+export function hasCookieConsent() {
+  return getCookieConsent() === 'accepted'
+}
+
+// Inicializar el script oficial de Meta Pixel dinámicamente solo si existe consentimiento
 export function initMetaPixel() {
   if (typeof window === 'undefined') return
-  if (!META_PIXEL_ID) return
+  if (!META_PIXEL_ID || !hasCookieConsent()) return
 
   // Evitar doble inicialización
   if (window.fbq) return
@@ -30,12 +54,16 @@ export function initMetaPixel() {
     s.parentNode.insertBefore(t, s)
   })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js')
   
+  if (SECONDARY_META_PIXEL_ID && SECONDARY_META_PIXEL_ID !== META_PIXEL_ID) {
+    window.fbq('init', SECONDARY_META_PIXEL_ID)
+  }
   window.fbq('init', META_PIXEL_ID)
 }
 
-// Ejecutor seguro (a prueba de adblockers o entornos sin pixel)
+// Ejecutor seguro (a prueba de adblockers, entornos sin pixel o falta de consentimiento)
 export function trackPixelEvent(eventName, params = {}) {
   if (typeof window === 'undefined') return
+  if (!hasCookieConsent()) return
   if (!window.fbq && META_PIXEL_ID) {
     initMetaPixel()
   }

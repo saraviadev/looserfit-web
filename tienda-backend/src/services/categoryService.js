@@ -29,7 +29,7 @@ const createCategory = async (categoryData) => {
 };
 
 const updateCategory = async (id, categoryData) => {
-    return await Category.findByIdAndUpdate(id, categoryData, { new: true });
+    return await Category.findByIdAndUpdate(id, categoryData, { returnDocument: 'after' });
 };
 
 const deleteCategory = async (id) => {

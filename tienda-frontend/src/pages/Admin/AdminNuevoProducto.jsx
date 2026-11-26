@@ -2,11 +2,13 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { BASE_URL, getAuthHeaders, getCategories, getProductoById } from '../../services/api'
 import { SIZES_BY_CATEGORY } from '../../constants/productConstants'
+import { useAdminBrand } from '../../context/AdminBrandContext'
 import './Admin.css'
 
 export default function AdminNuevoProducto() {
   const { id }   = useParams()
   const navigate = useNavigate()
+  const { activeBrand } = useAdminBrand()
   const esEdicion = Boolean(id)
 
   const [form, setForm] = useState({
@@ -34,24 +36,27 @@ export default function AdminNuevoProducto() {
   const [error,       setError]       = useState('')
   const [exito,       setExito]       = useState(false)
 
-  // Cargar categorías reales del backend
+  // Cargar categorías reales del backend según la marca activa
   useEffect(() => {
-    getCategories()
+    getCategories(activeBrand)
       .then(data => {
         setRealCategories(data)
-        if (!esEdicion && data.length > 0 && !form.categoria) {
-          setForm(p => ({ ...p, categoria: data[0]._id }))
+        if (!esEdicion && data.length > 0) {
+          setForm(p => {
+            const existsInBrand = data.some(c => c._id === p.categoria)
+            return existsInBrand ? p : { ...p, categoria: data[0]._id, talles: [] }
+          })
         }
       })
       .catch(err => console.error('Error al cargar categorías:', err))
-  }, [esEdicion, form.categoria])
+  }, [esEdicion, activeBrand])
 
   // Obtener nombre de la categoría activa para los talles
   const activeCatObj = realCategories.find(c => c._id === form.categoria)
   // Si es edición, cargar datos existentes
   useEffect(() => {
     if (!esEdicion) return
-    getProductoById(id)
+    getProductoById(id, activeBrand)
       .then(data => {
         setForm({
           nombre:      data.nombre      || '',
@@ -70,7 +75,7 @@ export default function AdminNuevoProducto() {
         setLoadingData(false)
       })
       .catch(() => setLoadingData(false))
-  }, [esEdicion, id])
+  }, [esEdicion, id, activeBrand])
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target
@@ -184,8 +189,8 @@ export default function AdminNuevoProducto() {
       }
 
       const url    = esEdicion
-        ? `${BASE_URL}/products/${id}`
-        : `${BASE_URL}/products/create`
+        ? `${BASE_URL}/products/${id}?brand=${activeBrand}`
+        : `${BASE_URL}/products/create?brand=${activeBrand}`
       const method = esEdicion ? 'PUT' : 'POST'
 
       const res = await fetch(url, { 

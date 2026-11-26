@@ -132,7 +132,13 @@ const crearSolicitud = async (data) => {
 
 const getAllSolicitudes = async (query = {}) => {
     const filter = {};
-    if (query.brand) filter.brand = query.brand;
+    if (query.brand) {
+        if (mongoose.Types.ObjectId.isValid(query.brand)) {
+            filter.brand = query.brand;
+        } else {
+            filter.brandSlug = String(query.brand).toLowerCase().trim();
+        }
+    }
     if (query.status) filter.status = query.status;
     return await Arrepentimiento.find(filter)
         .populate('orderId', 'orderNumber total estado createdAt')

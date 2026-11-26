@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react'
 import { useLocation, Link } from 'react-router-dom'
 import { getPedidoById, getOrderByToken, subirComprobante, registerFromOrder, confirmarPagoMercadoPago } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
+import { useBrand } from '../../context/BrandContext'
 import { useToast } from '../../context/ToastContext'
 import { trackPurchase } from '../../utils/pixel'
 import './PedidoExito.css'
 
 export default function PedidoExito() {
   const { toast } = useToast()
+  const { brand } = useBrand()
+  const basePath = brand?.slug === 'sport' ? '/sport' : ''
   const location = useLocation()
   const { state } = location
   const [pedido, setPedido] = useState(state?.pedido || null)
@@ -422,13 +425,13 @@ export default function PedidoExito() {
         <div className="order-final-actions">
           {pedido?.trackingToken && (
             <Link 
-              to={`/seguimiento/${pedido.trackingToken}?preview=dev`} 
+              to={`${basePath}/seguimiento/${pedido.trackingToken}`} 
               className="btn-primary-action"
             >
               Consultar Seguimiento
             </Link>
           )}
-          <Link to="/tienda?preview=dev" className="btn-secondary-action">
+          <Link to={`${basePath}/tienda`} className="btn-secondary-action">
             Volver a la Tienda
           </Link>
         </div>

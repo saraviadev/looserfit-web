@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useCart } from '../../context/CartContext'
 import { useAuth } from '../../context/AuthContext'
+import { useBrand } from '../../context/BrandContext'
 import { crearPedidoConBrand, crearPreferenciaPago } from '../../services/api'
 import { trackInitiateCheckout } from '../../utils/pixel'
 import './Checkout.css'
@@ -16,6 +17,8 @@ const PROVINCIAS = [
 
 export default function Checkout() {
   const navigate = useNavigate()
+  const { brand } = useBrand()
+  const basePath = brand?.slug === 'sport' ? '/sport' : ''
   const [metodoPago, setMetodoPago] = useState('mercadopago')
 
   const { user } = useAuth()
@@ -137,7 +140,7 @@ export default function Checkout() {
 
       if (metodoPago === 'transferencia') {
         // Redirección directa a Pedido Éxito para abonar por alias y subir comprobante
-        navigate(`/pedido-exito?orderId=${resp.pedido._id}&token=${resp.pedido.trackingToken}`, {
+        navigate(`${basePath}/pedido-exito?orderId=${resp.pedido._id}&token=${resp.pedido.trackingToken}`, {
           state: { pedido: resp.pedido }
         })
         return
@@ -158,7 +161,7 @@ export default function Checkout() {
     <div className="checkout-page">
       <div className="container">
         <div className="checkout-header">
-          <Link to="/carrito" className="checkout-back">← Volver al carrito</Link>
+          <Link to={`${basePath}/carrito`} className="checkout-back">← Volver al carrito</Link>
           <h1>Checkout</h1>
         </div>
 

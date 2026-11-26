@@ -1,0 +1,117 @@
+.lf-privacy-notice {
+  position: fixed;
+  left: 1rem;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 950;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  animation: lfNoticeSlideUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes lfNoticeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.lf-privacy-notice__content {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 960px;
+  background: #f5f3ef;
+  color: #111111;
+  border: 1px solid #d4d0c8;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+  padding: 1rem 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+
+.lf-privacy-notice__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1;
+}
+
+.lf-privacy-notice__tag {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #6b6760;
+  font-weight: 700;
+}
+
+.lf-privacy-notice__text p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: #2b2926;
+}
+
+.lf-privacy-notice__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-shrink: 0;
+}
+
+.lf-privacy-notice__btn {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.6rem 1rem;
+  cursor: pointer;
+  border: 1px solid #111111;
+  transition: background 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  white-space: nowrap;
+}
+
+.lf-privacy-notice__btn--primary {
+  background: #111111;
+  color: #ffffff;
+}
+
+.lf-privacy-notice__btn--primary:hover {
+  background: #2b2926;
+}
+
+.lf-privacy-notice__btn--secondary {
+  background: transparent;
+  color: #111111;
+}
+
+.lf-privacy-notice__btn--secondary:hover {
+  background: #eae6df;
+}
+
+@media (max-width: 720px) {
+  .lf-privacy-notice {
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: 0.75rem;
+  }
+
+  .lf-privacy-notice__content {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.9rem;
+    padding: 0.95rem 1rem;
+  }
+
+  .lf-privacy-notice__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
